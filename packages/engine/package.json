@@ -1,0 +1,23 @@
+{
+  "name": "@anw/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Workflow graph model, validation and executor. No database or queue code lives here.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalog": "./src/catalog.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

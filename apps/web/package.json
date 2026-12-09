@@ -1,0 +1,26 @@
+{
+  "name": "@anw/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Next.js editor: drag-and-drop canvas, node settings and run logs.",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@anw/engine": "workspace:*",
+    "@xyflow/react": "^13.0.3",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}

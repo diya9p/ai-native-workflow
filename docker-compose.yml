@@ -1,0 +1,78 @@
+# Everything you need to run the platform locally:
+#   cp .env.example .env   (optional, defaults work)
+#   docker compose up --build
+# Editor: http://localhost:3000   API: http://localhost:4000
+
+name: ai-native-workflow
+
+x-server-env: &server-env
+  DATABASE_URL: postgres://${POSTGRES_USER:-anw}:${POSTGRES_PASSWORD:-anw}@postgres:5432/${POSTGRES_DB:-anw}
+  REDIS_URL: redis://redis:6379
+  CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+  WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
+  WEBHOOK_SYNC_TIMEOUT_MS: ${WEBHOOK_SYNC_TIMEOUT_MS:-30000}
+  RUN_TIMEOUT_MS: ${RUN_TIMEOUT_MS:-300000}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-anw}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-anw}
+      POSTGRES_DB: ${POSTGRES_DB:-anw}
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    # appendonly: queued jobs and schedules survive a Redis restart.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports: ["6379:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  migrate:
+    build: { context: ., dockerfile: apps/server/Dockerfile }
+    image: ai-native-workflow-server
+    command: ["node", "dist/migrate.js"]
+    environment: *server-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    image: ai-native-workflow-server
+    command: ["node", "dist/api.js"]
+    environment: *server-env
+    ports: ["4000:4000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    image: ai-native-workflow-server
+    command: ["node", "dist/worker.js"]
+    environment: *server-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    # Scale with: docker compose up --scale worker=3
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  redisdata:

@@ -1,0 +1,36 @@
+import cors from "@fastify/cors";
+import { WorkflowValidationError } from "@anw/engine";
+import Fastify from "fastify";
+import { ZodError } from "zod";
+import { config } from "./config";
+import type { Db } from "./db/client";
+import { webhookRoutes } from "./routes/webhooks";
+import { workflowRoutes } from "./routes/workflows";
+
+/** Builds the HTTP app. Kept separate from api.ts so tests can call app.inject(). */
+export async function buildApp({ db, logger = true }: { db: Db; logger?: boolean }) {
+  const app = Fastify({ logger, bodyLimit: 1024 * 1024 });
+  await app.register(cors, {
+    origin: config.corsOrigin.split(",").map((o) => o.trim()),
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  });
+
+  // Webhook senders use all sorts of content types; keep non-JSON bodies as text.
+  app.addContentTypeParser("*", { parseAs: "string" }, (_req, body, done) => done(null, body));
+
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof ZodError) {
+      return reply.code(400).send({ error: "Invalid request", issues: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
+    }
+    if (err instanceof WorkflowValidationError) {
+      return reply.code(422).send({ error: "Workflow is not valid", issues: err.issues });
+    }
+    const status = (err as { statusCode?: number }).statusCode ?? 500;
+    if (status >= 500) app.log.error(err);
+    return reply.code(status).send({ error: status >= 500 ? "Internal error" : (err as Error).message });
+  });
+
+  await app.register(workflowRoutes, { db });
+  await app.register(webhookRoutes, { db });
+  return app;
+}

@@ -1,0 +1,253 @@
+"use client";
+
+import type { Json } from "@anw/engine";
+import { getNodeSpec } from "@anw/engine/catalog";
+import type { Connection, Edge, NodeTypes } from "@xyflow/react";
+import { addEdge, Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from "@xyflow/react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { RunDetail, RunSummary, Workflow } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
+import type { StepNode as StepNodeType } from "@/lib/flow";
+import { newId, toDefinition, toFlow } from "@/lib/flow";
+import { NodeSettings } from "./NodeSettings";
+import { DRAG_MIME, Palette } from "./Palette";
+import { RunPanel } from "./RunPanel";
+import { RunStatusContext } from "./RunStatusContext";
+import { StepNode } from "./StepNode";
+
+const nodeTypes: NodeTypes = { step: StepNode };
+
+export function Editor({ workflowId }: { workflowId: string }) {
+  return (
+    <ReactFlowProvider>
+      <EditorInner workflowId={workflowId} />
+    </ReactFlowProvider>
+  );
+}
+
+function EditorInner({ workflowId }: { workflowId: string }) {
+  const { screenToFlowPosition, fitView } = useReactFlow();
+  const [workflow, setWorkflow] = useState<Workflow | null>(null);
+  const [name, setName] = useState("");
+  const [nodes, setNodes, onNodesChange] = useNodesState<StepNodeType>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [savedJson, setSavedJson] = useState("");
+  const [issues, setIssues] = useState<string[]>([]);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tab, setTab] = useState<"settings" | "runs">("settings");
+  const [runs, setRuns] = useState<RunSummary[]>([]);
+  const [selectedRun, setSelectedRun] = useState<RunDetail | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // ---- load ---------------------------------------------------------------
+  useEffect(() => {
+    api
+      .getWorkflow(workflowId)
+      .then((wf) => {
+        const flow = toFlow(wf.definition);
+        setWorkflow(wf);
+        setName(wf.name);
+        setNodes(flow.nodes);
+        setEdges(flow.edges);
+        setIssues(wf.issues);
+        // Compare against the definition as the canvas rebuilds it, so key order matches.
+        setSavedJson(JSON.stringify({ name: wf.name, def: toDefinition(flow.nodes, flow.edges) }));
+        setTimeout(() => fitView({ padding: 0.3, maxZoom: 1 }), 50);
+      })
+      .catch((e: Error) => setMessage({ kind: "error", text: e.message }));
+    api.listRuns(workflowId).then(setRuns).catch(() => undefined);
+  }, [workflowId, setNodes, setEdges, fitView]);
+
+  const definition = useMemo(() => toDefinition(nodes, edges), [nodes, edges]);
+  const dirty = workflow !== null && JSON.stringify({ name, def: definition }) !== savedJson;
+  const selectedNode = nodes.find((n) => n.id === selectedId) ?? null;
+  const hasTrigger = nodes.some((n) => getNodeSpec(n.data.nodeType)?.kind === "trigger");
+
+  // ---- canvas editing -----------------------------------------------------
+  const onConnect = useCallback(
+    (c: Connection) =>
+      setEdges((eds) => {
+        const handle = c.sourceHandle ?? "main";
+        const exists = eds.some((e) => e.source === c.source && e.target === c.target && (e.sourceHandle ?? "main") === handle);
+        if (exists || c.source === c.target) return eds;
+        return addEdge({ ...c, id: newId("e"), sourceHandle: handle, label: handle !== "main" ? handle : undefined }, eds);
+      }),
+    [setEdges],
+  );
+
+  const onDrop = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault();
+      const type = event.dataTransfer.getData(DRAG_MIME);
+      const spec = getNodeSpec(type);
+      if (!spec) return;
+      const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      setNodes((ns) => {
+        if (spec.kind === "trigger" && ns.some((n) => getNodeSpec(n.data.nodeType)?.kind === "trigger")) return ns;
+        const taken = new Set(ns.map((n) => n.data.name));
+        let name = spec.label;
+        for (let i = 2; taken.has(name); i++) name = `${spec.label} ${i}`;
+        const id = newId("n");
+        setSelectedId(id);
+        setTab("settings");
+        return [...ns, { id, type: "step", position, data: { nodeType: type, name, params: structuredClone(spec.defaults) as Record<string, Json> } }];
+      });
+    },
+    [screenToFlowPosition, setNodes],
+  );
+
+  const updateSelected = (patch: { name?: string; params?: Record<string, Json> }) =>
+    setNodes((ns) => ns.map((n) => (n.id === selectedId ? { ...n, data: { ...n.data, ...patch } } : n)));
+
+  const deleteSelected = () => {
+    setNodes((ns) => ns.filter((n) => n.id !== selectedId));
+    setEdges((es) => es.filter((e) => e.source !== selectedId && e.target !== selectedId));
+    setSelectedId(null);
+  };
+
+  // ---- save / activate / run ----------------------------------------------
+  async function save(): Promise<Workflow | null> {
+    setBusy(true);
+    try {
+      const wf = await api.saveWorkflow(workflowId, { name, definition });
+      setWorkflow(wf);
+      setIssues(wf.issues);
+      // Postgres jsonb reorders object keys, so remember what we sent, not what came back.
+      setSavedJson(JSON.stringify({ name: wf.name, def: definition }));
+      setMessage(wf.issues.length ? { kind: "error", text: "Saved as a draft. Fix the issues below before running." } : { kind: "ok", text: `Saved v${wf.version}` });
+      return wf;
+    } catch (e) {
+      showError(e);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleActive() {
+    if (!workflow) return;
+    if (dirty && !(await save())) return;
+    try {
+      const wf = await api.setActive(workflowId, !workflow.active);
+      setWorkflow(wf);
+      setMessage({ kind: "ok", text: wf.active ? "Active: webhooks and schedules are live" : "Inactive" });
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function run() {
+    if (dirty) {
+      const wf = await save();
+      if (!wf || wf.issues.length) return;
+    }
+    try {
+      const { runId } = await api.runWorkflow(workflowId);
+      setTab("runs");
+      await selectRun(runId);
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  function showError(e: unknown) {
+    if (e instanceof ApiError && e.issues.length) setIssues(e.issues);
+    setMessage({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+  }
+
+  // ---- run log --------------------------------------------------------------
+  const selectRun = useCallback(
+    async (runId: string) => {
+      const detail = await api.getRun(runId);
+      setSelectedRun(detail);
+      setRuns(await api.listRuns(workflowId));
+    },
+    [workflowId],
+  );
+
+  // Poll while the selected run is still going. (Phase 3 swaps this for server-sent events.)
+  useEffect(() => {
+    if (!selectedRun || selectedRun.status === "success" || selectedRun.status === "failed") return;
+    const t = setTimeout(() => void selectRun(selectedRun.id), 600);
+    return () => clearTimeout(t);
+  }, [selectedRun, selectRun]);
+
+  const stepStatus = useMemo(() => new Map((selectedRun?.steps ?? []).map((s) => [s.nodeId, s])), [selectedRun]);
+
+  if (!workflow) {
+    return <main className="center">{message ? <p className="error">{message.text}</p> : <p className="muted">Loading…</p>}</main>;
+  }
+
+  return (
+    <div className="editor">
+      <header className="toolbar">
+        <Link href="/" className="btn ghost">← Workflows</Link>
+        <input className="title-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Workflow name" />
+        <span className="muted small">v{workflow.version}{dirty ? " · unsaved changes" : ""}</span>
+        <div className="spacer" />
+        {message && <span className={`toast ${message.kind}`}>{message.text}</span>}
+        <label className="switch" title="Active workflows receive webhooks and run on schedule">
+          <input type="checkbox" checked={workflow.active} onChange={toggleActive} />
+          <span>{workflow.active ? "Active" : "Inactive"}</span>
+        </label>
+        <button className="btn" onClick={save} disabled={busy || !dirty}>Save</button>
+        <button className="btn primary" onClick={run} disabled={busy}>▶ Run</button>
+      </header>
+
+      <div className="workspace">
+        <Palette hasTrigger={hasTrigger} />
+
+        <div className="canvas" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
+          <RunStatusContext.Provider value={stepStatus}>
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={onConnect}
+              onNodeClick={(_, n) => { setSelectedId(n.id); setTab("settings"); }}
+              onPaneClick={() => setSelectedId(null)}
+              onNodesDelete={(deleted) => deleted.some((n) => n.id === selectedId) && setSelectedId(null)}
+              defaultEdgeOptions={{ animated: false }}
+              proOptions={{ hideAttribution: false }}
+            >
+              <Background gap={20} />
+              <Controls />
+              <MiniMap pannable zoomable />
+            </ReactFlow>
+          </RunStatusContext.Provider>
+          {issues.length > 0 && (
+            <div className="issues">
+              <strong>Fix before running:</strong>
+              <ul>{issues.map((i) => <li key={i}>{i}</li>)}</ul>
+            </div>
+          )}
+        </div>
+
+        <aside className="side-panel">
+          <nav className="tabs">
+            <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>Node settings</button>
+            <button className={tab === "runs" ? "active" : ""} onClick={() => setTab("runs")}>Runs ({runs.length})</button>
+          </nav>
+          {tab === "settings" &&
+            (selectedNode ? (
+              <NodeSettings key={selectedNode.id} node={selectedNode} workflowId={workflowId} onChange={updateSelected} onDelete={deleteSelected} />
+            ) : (
+              <p className="muted small pad">Select a node to edit it, or drag one in from the left.</p>
+            ))}
+          {tab === "runs" && (
+            <RunPanel
+              runs={runs}
+              selectedRun={selectedRun}
+              onSelectRun={(id) => void selectRun(id)}
+              onFocusNode={(id) => setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === id })))}
+            />
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
