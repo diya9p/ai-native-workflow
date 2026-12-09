@@ -14,6 +14,7 @@ afterAll(async () => {
   const { pool } = await import("../src/db/client");
   const { closeQueues } = await import("../src/queue");
   await closeQueues();
+  await (await import("../src/events")).closeEvents();
   await pool.end();
 });
 

@@ -1,10 +1,11 @@
 import type { StepRecord } from "@anw/engine";
-import { createLlmClient, executeWorkflow, topologicalOrder } from "@anw/engine";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { createLlmClient, executeWorkflow, isSettledStep, topologicalOrder } from "@anw/engine";
+import { eq, sql } from "drizzle-orm";
 import { config } from "./config";
 import type { Db } from "./db/client";
 import type { RunStepRow } from "./db/schema";
 import { runSteps, runs } from "./db/schema";
+import { publishRunEvent } from "./events";
 
 const llm = createLlmClient({ anthropicApiKey: config.anthropicApiKey, openaiApiKey: config.openaiApiKey });
 
@@ -20,36 +21,58 @@ function toStepRecord(row: RunStepRow): StepRecord {
     finishedAt: row.finishedAt?.toISOString(),
     durationMs: row.durationMs ?? undefined,
     usage: row.usage ?? undefined,
+    attempts: row.attempts,
   };
+}
+
+export interface ProcessOptions {
+  /** Aborted by the worker when someone cancels this run. */
+  signal?: AbortSignal;
+  /**
+   * False while BullMQ still has job attempts left. An infrastructure error
+   * (database down, worker killed) then puts the run back to "queued" so the
+   * next attempt resumes it, instead of failing it.
+   */
+  finalAttempt?: boolean;
 }
 
 /**
  * Executes one run and writes the run log to Postgres as it goes.
  *
- * Safe to call more than once for the same run:
- *  - finished runs are left alone;
- *  - steps that already succeeded (or were skipped) are loaded and passed to
- *    the engine as completedSteps, so they are not executed again.
- * So if a worker dies mid-run, BullMQ's stalled-job check hands the job to
- * another worker, which continues from the last finished step. A step that
- * was in flight during the crash runs again (at-least-once); phase 3 adds
- * idempotency keys and retries on top of this.
+ * Safe to call more than once for the same run, which is what makes crash
+ * recovery work:
+ *  - finished and cancelled runs are left alone;
+ *  - steps that already settled (succeeded, were skipped, or failed into an
+ *    error branch) are loaded and passed to the engine as completedSteps, so
+ *    they are not executed again.
+ * If a worker dies mid-run, BullMQ's stalled-job check hands the job to
+ * another worker; if the worker hits an infrastructure error, BullMQ retries
+ * the job with backoff. Either way the next attempt continues from the last
+ * settled step. A step that was in flight during the crash runs again
+ * (at-least-once), and its idempotency key lets outside APIs drop the duplicate.
  */
-export async function processRun(db: Db, runId: string) {
+export async function processRun(db: Db, runId: string, options: ProcessOptions = {}) {
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
   if (!run) return { skipped: "run not found" };
-  if (run.status === "success" || run.status === "failed") return { skipped: "already finished" };
+  if (run.status === "success" || run.status === "failed" || run.status === "cancelled") {
+    return { skipped: "already finished" };
+  }
   if (run.status === "waiting") return { skipped: "waiting for a human decision" };
+  if (run.cancelRequestedAt) {
+    await db.update(runs).set({ status: "cancelled", error: "Run was cancelled", finishedAt: new Date() }).where(eq(runs.id, runId));
+    await publishRunEvent({ runId, kind: "run", status: "cancelled" });
+    return { status: "cancelled" };
+  }
 
   await db
     .update(runs)
     .set({ status: "running", startedAt: run.startedAt ?? new Date(), attempts: sql`${runs.attempts} + 1` })
     .where(eq(runs.id, runId));
+  await publishRunEvent({ runId, kind: "run", status: "running" });
 
-  const finishedRows = await db
-    .select()
-    .from(runSteps)
-    .where(and(eq(runSteps.runId, runId), inArray(runSteps.status, ["success", "skipped"])));
+  const settled = (await db.select().from(runSteps).where(eq(runSteps.runId, runId)))
+    .map(toStepRecord)
+    .filter(isSettledStep);
 
   const nodes = new Map(run.definition.nodes.map((n) => [n.id, n]));
   const seqOf = new Map(topologicalOrder(run.definition).map((n, i) => [n.id, i]));
@@ -71,19 +94,24 @@ export async function processRun(db: Db, runId: string) {
       finishedAt: step.finishedAt ? new Date(step.finishedAt) : null,
       durationMs: step.durationMs ?? null,
       usage: step.usage ?? null,
+      attempts: step.attempts ?? 1,
     };
     await db
       .insert(runSteps)
       .values(values)
       .onConflictDoUpdate({ target: [runSteps.runId, runSteps.nodeId], set: values });
+    await publishRunEvent({ runId, kind: "step", status: step.status, nodeId: step.nodeId });
   };
 
+  const timeout = AbortSignal.timeout(config.runTimeoutMs);
   try {
     const result = await executeWorkflow(run.definition, {
+      runId,
       triggerPayload: run.triggerPayload ?? null,
-      completedSteps: finishedRows.map(toStepRecord),
+      completedSteps: settled,
       hooks: { onStepStart: saveStep, onStepFinish: saveStep },
-      signal: AbortSignal.timeout(config.runTimeoutMs),
+      // Cancel wins over timeout when both fire, so it goes first.
+      signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
       services: { llm },
     });
     // Roll up AI spend across every step, including ones from earlier attempts.
@@ -102,11 +130,24 @@ export async function processRun(db: Db, runId: string) {
         finishedAt: result.status === "waiting" ? null : new Date(),
       })
       .where(eq(runs.id, runId));
+    await publishRunEvent({ runId, kind: "run", status: result.status });
     return { status: result.status };
   } catch (err) {
-    // Infrastructure or validation errors (not a node failing): record them too.
+    // Infrastructure or validation errors, not a node failing (those are in result.status).
     const message = err instanceof Error ? err.message : String(err);
-    await db.update(runs).set({ status: "failed", error: message, finishedAt: new Date() }).where(eq(runs.id, runId));
+    const willRetry = options.finalAttempt === false;
+    await db
+      .update(runs)
+      .set(
+        willRetry
+          ? { status: "queued", error: `Worker error, retrying: ${message}` }
+          : { status: "failed", error: message, finishedAt: new Date() },
+      )
+      .where(eq(runs.id, runId))
+      .catch(() => {
+        // The database may be what failed. The next attempt sees "running" and resumes anyway.
+      });
+    await publishRunEvent({ runId, kind: "run", status: willRetry ? "queued" : "failed" });
     throw err;
   }
 }

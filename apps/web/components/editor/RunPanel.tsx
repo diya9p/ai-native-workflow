@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { RunDetail, RunStep, RunSummary } from "@/lib/api";
-import { formatCost } from "@/lib/api";
+import { FINISHED_STATUSES, formatCost } from "@/lib/api";
 
 interface Props {
   runs: RunSummary[];
@@ -10,6 +10,11 @@ interface Props {
   onSelectRun: (id: string) => void;
   onFocusNode: (nodeId: string) => void;
   onDecide: (nodeId: string, decision: "approve" | "reject", comment: string) => Promise<void>;
+  onCancel: () => Promise<void>;
+  /** Replay as a new run from this node, or (no node) retry from where the run stopped. */
+  onReplay: (fromNodeId?: string) => Promise<void>;
+  /** True while live updates stream in for the selected run. */
+  live: boolean;
 }
 
 const fmtTime = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString() : "");
@@ -17,7 +22,9 @@ const duration = (r: { startedAt: string | null; finishedAt: string | null }) =>
   r.startedAt && r.finishedAt ? `${new Date(r.finishedAt).getTime() - new Date(r.startedAt).getTime()} ms` : "";
 
 /** Run history plus the step-by-step log of the selected run. */
-export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide }: Props) {
+export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide, onCancel, onReplay, live }: Props) {
+  const finished = selectedRun ? FINISHED_STATUSES.includes(selectedRun.status) : false;
+  const stepName = (nodeId: string | null) => selectedRun?.steps.find((s) => s.nodeId === nodeId)?.nodeName ?? nodeId;
   return (
     <div className="runs">
       <ul className="run-list">
@@ -28,7 +35,7 @@ export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide
               <span className={`dot ${r.status}`} />
               <span>{r.status}</span>
               <span className="muted small">
-                {r.triggerType} · v{r.workflowVersion}
+                {r.replayOf ? "replay" : r.triggerType} · v{r.workflowVersion}
                 {r.costUsd != null ? ` · ${formatCost(r.costUsd)}` : ""}
               </span>
               <span className="muted small right">{fmtTime(r.createdAt)}</span>
@@ -44,6 +51,20 @@ export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide
             <span className={`pill ${selectedRun.status}`}>{selectedRun.status}</span>
             <span className="muted small">{duration(selectedRun)}</span>
             {selectedRun.attempts > 1 && <span className="pill">resumed ×{selectedRun.attempts - 1}</span>}
+            {live && !finished && <span className="live">live</span>}
+          </div>
+          {selectedRun.replayOf && (
+            <p className="muted small">
+              Replay of{" "}
+              <button className="btn ghost small" onClick={() => onSelectRun(selectedRun.replayOf!)}>run {selectedRun.replayOf.slice(0, 8)}</button>{" "}
+              from “{stepName(selectedRun.replayFromNodeId)}”. Steps before it were reused, not run again.
+            </p>
+          )}
+          <div className="run-actions">
+            {!finished && <button className="btn small" onClick={() => void onCancel()}>■ Cancel run</button>}
+            {(selectedRun.status === "failed" || selectedRun.status === "cancelled") && (
+              <button className="btn small primary" onClick={() => void onReplay()}>↻ Retry from where it stopped</button>
+            )}
           </div>
           {selectedRun.costUsd != null && (
             <p className="muted small">
@@ -57,7 +78,7 @@ export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide
             ))}
           {selectedRun.error && <p className="error small">{selectedRun.error}</p>}
           {selectedRun.steps.map((s) => (
-            <StepLog key={s.id} step={s} onFocus={() => onFocusNode(s.nodeId)} />
+            <StepLog key={s.id} step={s} onFocus={() => onFocusNode(s.nodeId)} onReplay={finished ? () => void onReplay(s.nodeId) : undefined} />
           ))}
           {selectedRun.status === "success" && (
             <details>
@@ -71,14 +92,16 @@ export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide
   );
 }
 
-function StepLog({ step, onFocus }: { step: RunDetail["steps"][number]; onFocus: () => void }) {
+function StepLog({ step, onFocus, onReplay }: { step: RunDetail["steps"][number]; onFocus: () => void; onReplay?: () => void }) {
   const [open, setOpen] = useState(step.status === "failed");
   return (
-    <div className={`step-log ${step.status}`}>
+    <div className={`step-log ${step.status} ${step.reused ? "reused" : ""}`}>
       <button className="step-log-head" onClick={() => { setOpen(!open); onFocus(); }}>
         <span className={`dot ${step.status}`} />
         <span>{step.nodeName}</span>
-        {step.handle && step.handle !== "main" && <span className="pill">→ {step.handle}</span>}
+        {step.handle && step.handle !== "main" && <span className={`pill ${step.handle === "error" ? "failed" : ""}`}>→ {step.handle}</span>}
+        {step.attempts > 1 && <span className="pill" title="Attempts (1 + retries)">×{step.attempts}</span>}
+        {step.reused && <span className="pill" title="Copied from the replayed run">reused</span>}
         {step.usage && <span className="pill">{formatCost(step.usage.costUsd)} · {step.usage.inputTokens + step.usage.outputTokens} tok</span>}
         <span className="muted small right">
           {step.status === "skipped" || step.status === "waiting" ? step.status : `${step.durationMs ?? "…"} ms`}
@@ -86,7 +109,12 @@ function StepLog({ step, onFocus }: { step: RunDetail["steps"][number]; onFocus:
       </button>
       {open && step.status !== "skipped" && (
         <div className="step-log-body">
-          {step.error && <p className="error small">{step.error}</p>}
+          {step.error && <p className={`small ${step.status === "running" ? "muted" : "error"}`}>{step.error}</p>}
+          {onReplay && (
+            <button className="btn small" onClick={onReplay} title="Start a new run that reuses every step before this one">
+              ↻ Replay from here
+            </button>
+          )}
           {step.usage && (
             <p className="muted small">
               {step.usage.model} · {step.usage.calls} call{step.usage.calls > 1 ? "s" : ""} · {step.usage.inputTokens} in / {step.usage.outputTokens} out tokens

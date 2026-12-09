@@ -1,4 +1,4 @@
-import { getNodeSpec } from "./catalog";
+import { getNodeSpec, nodeOutputs, nodeSettingsSchema } from "./catalog";
 import { WorkflowValidationError } from "./errors";
 import type { WorkflowDefinition, WorkflowNode } from "./types";
 
@@ -29,6 +29,18 @@ export function findWorkflowIssues(def: WorkflowDefinition): string[] {
         issues.push(`Node "${node.name}": ${issue.path.join(".") || "params"} ${issue.message}`);
       }
     }
+    if (node.settings !== undefined) {
+      if (spec.kind === "trigger") {
+        issues.push(`Trigger "${node.name}" cannot have retry or error settings`);
+      } else {
+        const settings = nodeSettingsSchema.safeParse(node.settings);
+        if (!settings.success) {
+          for (const issue of settings.error.issues) {
+            issues.push(`Node "${node.name}": settings.${issue.path.join(".")} ${issue.message}`);
+          }
+        }
+      }
+    }
   }
 
   const triggers = def.nodes.filter((n) => getNodeSpec(n.type)?.kind === "trigger");
@@ -42,10 +54,13 @@ export function findWorkflowIssues(def: WorkflowDefinition): string[] {
       issues.push(`Edge "${edge.id}" points at a missing node`);
       continue;
     }
-    const spec = getNodeSpec(source.type);
     const handle = edge.sourceHandle ?? "main";
-    if (spec && !spec.outputs.includes(handle)) {
-      issues.push(`Edge from "${source.name}" uses unknown output "${handle}"`);
+    if (getNodeSpec(source.type) && !nodeOutputs(source).includes(handle)) {
+      issues.push(
+        handle === "error"
+          ? `"${source.name}" has an error output connected, but its On error setting is not "branch"`
+          : `Edge from "${source.name}" uses unknown output "${handle}"`,
+      );
     }
     if (getNodeSpec(target.type)?.kind === "trigger") {
       issues.push(`Trigger "${target.name}" cannot have incoming edges`);
@@ -102,6 +117,22 @@ export function topologicalOrder(def: WorkflowDefinition): WorkflowNode[] {
     throw new Error("The workflow has a loop. Workflows must flow one way (no cycles).");
   }
   return order;
+}
+
+/** The node itself and every node reachable from it. Replaying from a node re-runs exactly these. */
+export function descendantsOf(def: WorkflowDefinition, nodeId: string): Set<string> {
+  const seen = new Set<string>([nodeId]);
+  const stack = [nodeId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    for (const e of def.edges) {
+      if (e.source === id && !seen.has(e.target)) {
+        seen.add(e.target);
+        stack.push(e.target);
+      }
+    }
+  }
+  return seen;
 }
 
 export function findTrigger(def: WorkflowDefinition): WorkflowNode | undefined {

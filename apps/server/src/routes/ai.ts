@@ -5,6 +5,7 @@ import { z } from "zod";
 import { config } from "../config";
 import type { Db } from "../db/client";
 import { runSteps, runs } from "../db/schema";
+import { publishRunEvent } from "../events";
 import { requeueRun } from "../runs";
 
 const generateBody = z.object({
@@ -80,6 +81,7 @@ export async function aiRoutes(app: FastifyInstance, { db }: { db: Db }) {
     if (updated.length === 0) return reply.code(409).send({ error: "Someone else decided this step first" });
 
     await db.update(runs).set({ status: "queued" }).where(and(eq(runs.id, id), eq(runs.status, "waiting")));
+    await publishRunEvent({ runId: id, kind: "step", status: "success", nodeId });
     await requeueRun(id, "approval");
     return { runId: id, nodeId, decision: body.decision };
   });
@@ -90,7 +92,7 @@ export async function aiRoutes(app: FastifyInstance, { db }: { db: Db }) {
       .select({ runId: runSteps.runId, nodeId: runSteps.nodeId, nodeName: runSteps.nodeName, request: runSteps.output, since: runSteps.startedAt, workflowId: runs.workflowId })
       .from(runSteps)
       .innerJoin(runs, eq(runs.id, runSteps.runId))
-      .where(eq(runSteps.status, "waiting"));
+      .where(and(eq(runSteps.status, "waiting"), eq(runs.status, "waiting")));
     return rows.sort((a, b) => b.since.getTime() - a.since.getTime());
   });
 

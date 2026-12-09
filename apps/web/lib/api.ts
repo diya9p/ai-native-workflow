@@ -17,7 +17,10 @@ export interface Workflow extends WorkflowSummary {
   issues: string[];
 }
 
-export type RunStatus = "queued" | "running" | "success" | "failed" | "waiting";
+export type RunStatus = "queued" | "running" | "success" | "failed" | "waiting" | "cancelled";
+
+/** A run in one of these states will not change again. */
+export const FINISHED_STATUSES: RunStatus[] = ["success", "failed", "cancelled"];
 
 export interface RunSummary {
   id: string;
@@ -28,6 +31,9 @@ export interface RunSummary {
   attempts: number;
   costUsd: number | null;
   llmTokens: number | null;
+  /** Set on replays: the original run and the step it re-ran from. */
+  replayOf: string | null;
+  replayFromNodeId: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -48,6 +54,10 @@ export interface RunStep {
   finishedAt: string | null;
   durationMs: number | null;
   usage: LlmUsage | null;
+  /** 1 + retries used. */
+  attempts: number;
+  /** Copied from the run being replayed instead of executed again. */
+  reused: boolean;
 }
 
 export interface RunDetail extends RunSummary {
@@ -99,6 +109,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ decision, comment }),
     }),
+  cancelRun: (runId: string) => request<{ runId: string; status: string }>(`/api/runs/${runId}/cancel`, { method: "POST", body: "{}" }),
+  /** Re-runs fromNodeId and everything after it as a new run. Without it: retry from where the run stopped. */
+  replayRun: (runId: string, fromNodeId?: string) =>
+    request<{ runId: string }>(`/api/runs/${runId}/replay`, { method: "POST", body: JSON.stringify(fromNodeId ? { fromNodeId } : {}) }),
+  runEventsUrl: (runId: string) => `${API_URL}/api/runs/${runId}/events`,
   generateWorkflow: (description: string) =>
     request<GeneratedWorkflow>("/api/ai/generate-workflow", { method: "POST", body: JSON.stringify({ description }) }),
   providers: () => request<{ providers: Record<string, boolean>; models: ModelInfo[] }>("/api/ai/providers"),

@@ -5,6 +5,7 @@ import { ZodError } from "zod";
 import { config } from "./config";
 import type { Db } from "./db/client";
 import { aiRoutes } from "./routes/ai";
+import { runRoutes } from "./routes/runs";
 import { webhookRoutes } from "./routes/webhooks";
 import { workflowRoutes } from "./routes/workflows";
 
@@ -34,5 +35,6 @@ export async function buildApp({ db, logger = true }: { db: Db; logger?: boolean
   await app.register(workflowRoutes, { db });
   await app.register(webhookRoutes, { db });
   await app.register(aiRoutes, { db });
+  await app.register(runRoutes, { db });
   return app;
 }

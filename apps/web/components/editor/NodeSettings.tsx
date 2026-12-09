@@ -1,8 +1,8 @@
 "use client";
 
-import type { Json } from "@anw/engine";
+import type { Json, NodeSettings as Reliability } from "@anw/engine";
 import type { FieldSpec } from "@anw/engine/catalog";
-import { getNodeSpec } from "@anw/engine/catalog";
+import { getNodeSpec, MAX_RETRIES, resolveNodeSettings } from "@anw/engine/catalog";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { StepNode } from "@/lib/flow";
@@ -10,7 +10,7 @@ import type { StepNode } from "@/lib/flow";
 interface Props {
   node: StepNode;
   workflowId: string;
-  onChange: (patch: { name?: string; params?: Record<string, Json> }) => void;
+  onChange: (patch: { name?: string; params?: Record<string, Json>; settings?: Reliability }) => void;
   onDelete: () => void;
 }
 
@@ -43,8 +43,51 @@ export function NodeSettings({ node, workflowId, onChange, onDelete }: Props) {
         <Field key={`${node.id}:${field.key}`} field={field} value={node.data.params[field.key]} onChange={(v) => setParam(field.key, v)} />
       ))}
 
+      {spec.kind === "action" && (
+        <ReliabilitySettings settings={node.data.settings} onChange={(settings) => onChange({ settings })} />
+      )}
+
       <button className="btn danger" onClick={onDelete}>Delete node</button>
     </div>
+  );
+}
+
+/** Retries and error handling. Lives in node.settings, not params, because the engine (not the node) applies it. */
+function ReliabilitySettings({ settings, onChange }: { settings: Reliability | undefined; onChange: (s: Reliability) => void }) {
+  const current = resolveNodeSettings(settings);
+  const set = (patch: Partial<Reliability>) => onChange({ ...settings, ...patch });
+  const num = (v: string, fallback: number) => (v === "" || Number.isNaN(Number(v)) ? fallback : Number(v));
+  return (
+    <fieldset className="reliability">
+      <legend>When this step fails</legend>
+      <div className="field-row">
+        <label className="field">
+          <span>Retries</span>
+          <input type="number" min={0} max={MAX_RETRIES} value={current.retries} onChange={(e) => set({ retries: num(e.target.value, 0) })} />
+        </label>
+        <label className="field">
+          <span>First wait (ms)</span>
+          <input type="number" min={0} step={500} value={current.retryDelayMs} disabled={current.retries === 0} onChange={(e) => set({ retryDelayMs: num(e.target.value, 1000) })} />
+        </label>
+        <label className="field">
+          <span>Backoff ×</span>
+          <input type="number" min={1} max={10} step={0.5} value={current.backoffFactor} disabled={current.retries === 0} onChange={(e) => set({ backoffFactor: num(e.target.value, 2) })} />
+        </label>
+      </div>
+      {current.retries > 0 && (
+        <p className="muted small">
+          Waits {Array.from({ length: Math.min(current.retries, 4) }, (_, i) => `${Math.round(current.retryDelayMs * current.backoffFactor ** i)} ms`).join(", ")}
+          {current.retries > 4 ? ", …" : ""} between attempts. Errors that can&apos;t succeed on a retry (bad settings, HTTP 400/401/404) fail at once.
+        </p>
+      )}
+      <label className="field">
+        <span>After the last attempt</span>
+        <select value={current.onError} onChange={(e) => set({ onError: e.target.value as "stop" | "branch" })}>
+          <option value="stop">Stop the run (run fails)</option>
+          <option value="branch">Continue on the &quot;error&quot; output</option>
+        </select>
+      </label>
+    </fieldset>
   );
 }
 

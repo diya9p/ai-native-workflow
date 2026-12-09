@@ -2,9 +2,9 @@
 
 AI-native visual workflow automation with durable runs. Think n8n or Zapier, built around three ideas:
 
-1. **Reliability first.** Every run and every step is stored, so you can see exactly what happened, and runs can resume after a crash instead of starting over.
-2. **India-first integrations** (coming in phase 4): WhatsApp via Twilio, Razorpay and Google Sheets.
-3. **AI-native** (coming in phase 2): LLM nodes with cost and eval tracking, and workflows exported as MCP tools.
+1. **Reliability first.** Every run and every step is stored. Steps retry with backoff, failures can branch, writes carry idempotency keys, runs resume after a worker crash instead of starting over, and any run can be replayed from any step.
+2. **AI-native.** Describe a workflow in English, LLM and agent nodes with cost per step, and human approval steps. (Evals and export as MCP tools are next.)
+3. **India-first integrations** (coming in phase 4): WhatsApp via Twilio, Razorpay and Google Sheets.
 
 ![Editor with a run log](docs/editor.png)
 
@@ -13,8 +13,8 @@ AI-native visual workflow automation with durable runs. Think n8n or Zapier, bui
 | Phase | Scope | State |
 | --- | --- | --- |
 | 1. Core | Canvas editor, workflow engine, manual / webhook / schedule triggers, HTTP / transform / code / condition nodes, run logs | Done |
-| 2. AI-native | Describe a workflow in English, LLM and AI agent nodes, human approval steps, token and cost tracking per step | **This release** (evals and MCP export next) |
-| 3. Reliability | Retries with backoff, step replay, idempotency keys, live run streaming | Planned (engine already has the resume seam) |
+| 2. AI-native | Describe a workflow in English, LLM and AI agent nodes, human approval steps, token and cost tracking per step | Done (evals and MCP export next) |
+| 3. Reliability | Retries with backoff, error branches, idempotency keys, replay from any step, cancel, crash recovery, live run streaming | **This release** |
 | 4. Integrations and launch | WhatsApp (Twilio), Razorpay, Google Sheets, deploy | Planned |
 
 ## Quick start (Docker)
@@ -73,6 +73,16 @@ curl -X POST http://localhost:4000/webhooks/<workflowId> \
 
 **AI nodes and cost:** set `ANTHROPIC_API_KEY` and/or `OPENAI_API_KEY` in `.env`. The *LLM* node sends a templated prompt (text or JSON output). The *AI agent* node works towards a task by calling HTTP tools you define on the node. Every AI step records tokens and an estimated cost, and each run shows its total.
 
+**Retries and error branches:** every action node has a *When this step fails* section. Set retries (waits grow by the backoff factor, capped at 5 minutes), and choose whether a final failure stops the run or continues on the node's red `error` output, which receives `{ error, details, attempts }`. Errors that cannot succeed on a retry (bad settings, HTTP 400/401/404) fail at once.
+
+**Idempotency keys:** HTTP `POST/PUT/PATCH/DELETE` requests send `Idempotency-Key: <runId>:<nodeId>`. The key is the same on every retry and after a crash, so an API that supports it (most payment APIs do) applies the write once.
+
+**Replay, retry and cancel:** in the Runs tab, open a step of a finished run and press **Replay from here**. That starts a new run that reuses every step before it (no API calls, no LLM spend) and runs that step and everything after it again. **Retry from where it stopped** does the same from the failed or cancelled step. **Cancel run** stops a run that is queued, waiting or running. Old runs are never changed. API: `POST /api/runs/:id/replay {fromNodeId?}`, `POST /api/runs/:id/cancel`.
+
+![Replay from a step](docs/replay.png)
+
+**Live updates:** the run panel follows the selected run over server-sent events (`GET /api/runs/:id/events`), so steps and retries appear as they happen.
+
 **Templates:** any text setting can pull data from earlier steps:
 
 ```
@@ -88,7 +98,7 @@ curl -X POST http://localhost:4000/webhooks/<workflowId> \
 | Manual trigger | Starts a run from the editor or `POST /api/workflows/:id/run` |
 | Webhook / HTTP trigger | Starts a run from `ANY /webhooks/:id`, async or sync |
 | Schedule | Starts a run on a cron schedule |
-| HTTP request | Calls any API; parses JSON; can fail or continue on 4xx/5xx |
+| HTTP request | Calls any API; parses JSON; can fail or continue on 4xx/5xx; sends an idempotency key on writes |
 | Transform | Builds a new object from templates, no code |
 | Code | Short synchronous JavaScript with a 1 second limit |
 | Condition | Sends data down a `true` or `false` branch; the other branch is skipped |
@@ -108,7 +118,7 @@ docs/             Architecture notes.
 ## Tests
 
 ```bash
-pnpm test                    # engine unit tests
+pnpm test                    # engine unit tests (integration tests skip without RUN_INTEGRATION=1)
 pnpm typecheck
 
 # API + worker against real Postgres and Redis:
@@ -128,6 +138,7 @@ See [docs/architecture.md](docs/architecture.md) for the design and the reasonin
 - The Code node uses `node:vm` with a time limit. That isolates variables but is not a hard security boundary, which is fine for a self-hosted, single-team tool. A multi-tenant version should move it to a separate sandboxed process.
 - The AI agent can only call the HTTP tools listed on its node; tool responses are truncated before going back to the model.
 - LLM costs are estimates from the list prices in `packages/engine/src/llm/models.ts`; check your provider's billing for exact numbers.
+- Replay re-sends the stored trigger payload. Payloads are kept in Postgres, so treat the database as sensitive.
 - There is no login yet, so anyone who can reach the API can approve steps. Don't expose this to the internet as is.
 
 ## License
