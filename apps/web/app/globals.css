@@ -130,3 +130,21 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft
 .step-log-body { padding: 0 10px 10px; display: grid; gap: 4px; }
 .step-log-body h4 { font-size: 11px; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
 details summary { cursor: pointer; font-size: 13px; margin-bottom: 4px; }
+
+/* ---- phase 2: AI and approvals ---- */
+.step-node.cat-AI .step-icon { background: #f3e8ff; color: #7c3aed; }
+.step-node.cat-People .step-icon { background: #fef3c7; color: #b45309; }
+.step-node.status-waiting { border-color: var(--warn); box-shadow: 0 0 0 3px #fef3c7; }
+.status-waiting .step-badge { color: var(--warn); border-color: var(--warn); }
+.handle-approved { border-color: var(--ok); }
+.handle-rejected { border-color: var(--bad); }
+.dot.waiting { background: var(--warn); }
+.pill.waiting { background: #fef3c7; color: var(--warn); }
+.approval { border: 1px solid #fcd34d; background: #fffbeb; border-radius: var(--radius); padding: 10px; display: grid; gap: 8px; }
+.approval-actions { display: flex; gap: 8px; }
+.modal-backdrop { position: fixed; inset: 0; background: rgb(15 23 42 / 40%); display: grid; place-items: center; z-index: 50; }
+.modal { width: min(620px, 92vw); background: var(--panel); border-radius: 12px; padding: 20px; display: grid; gap: 12px; box-shadow: 0 20px 60px rgb(0 0 0 / 20%); }
+.modal h2 { font-size: 18px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.examples { display: flex; flex-wrap: wrap; gap: 4px; }
+.examples .btn { border-color: var(--border); text-align: left; white-space: normal; }

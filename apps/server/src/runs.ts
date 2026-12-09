@@ -31,6 +31,15 @@ export async function startRun(db: Db, workflow: WorkflowRow, triggerType: Trigg
   return { run: run!, job };
 }
 
+/**
+ * Puts an existing run back on the queue, e.g. after a human approval.
+ * A fresh jobId is needed because BullMQ keeps finished jobs for a while and
+ * would silently ignore a second job with the same id.
+ */
+export async function requeueRun(runId: string, reason: string) {
+  return getRunsQueue().add("run", { runId }, { jobId: `${runId}:${reason}:${Date.now()}` });
+}
+
 export async function getWorkflow(db: Db, id: string) {
   const [row] = await db.select().from(workflows).where(eq(workflows.id, id));
   return row;

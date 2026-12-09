@@ -12,8 +12,8 @@ AI-native visual workflow automation with durable runs. Think n8n or Zapier, bui
 
 | Phase | Scope | State |
 | --- | --- | --- |
-| 1. Core | Canvas editor, workflow engine, manual / webhook / schedule triggers, HTTP / transform / code / condition nodes, run logs | **This release** |
-| 2. AI-native | LLM nodes, per-node cost and evals, export as MCP tools | Planned |
+| 1. Core | Canvas editor, workflow engine, manual / webhook / schedule triggers, HTTP / transform / code / condition nodes, run logs | Done |
+| 2. AI-native | Describe a workflow in English, LLM and AI agent nodes, human approval steps, token and cost tracking per step | **This release** (evals and MCP export next) |
 | 3. Reliability | Retries with backoff, step replay, idempotency keys, live run streaming | Planned (engine already has the resume seam) |
 | 4. Integrations and launch | WhatsApp (Twilio), Razorpay, Google Sheets, deploy | Planned |
 
@@ -63,6 +63,16 @@ curl -X POST http://localhost:4000/webhooks/<workflowId> \
 
 **Schedule:** use a Schedule trigger with a cron expression (time zone defaults to `Asia/Kolkata`) and turn the workflow Active.
 
+**Describe it in English:** press **✨ Generate** in the editor and write something like *"When a payment over ₹5,000 arrives by webhook, ask a manager to approve, then post it to Slack."* The AI drafts the graph, the same validator used for hand-drawn workflows checks it (and sends problems back to the model to fix, up to 3 tries), and you review it before saving.
+
+![Generated workflow](docs/generate.png)
+
+**Human approval:** add a *Human approval* node. When a run reaches it, the run pauses. Approve or reject it in the Runs tab (or `POST /api/runs/:runId/approvals/:nodeId`), and the run continues down the `approved` or `rejected` branch. `GET /api/approvals` lists everything waiting.
+
+![Run waiting for approval](docs/approval.png)
+
+**AI nodes and cost:** set `ANTHROPIC_API_KEY` and/or `OPENAI_API_KEY` in `.env`. The *LLM* node sends a templated prompt (text or JSON output). The *AI agent* node works towards a task by calling HTTP tools you define on the node. Every AI step records tokens and an estimated cost, and each run shows its total.
+
 **Templates:** any text setting can pull data from earlier steps:
 
 ```
@@ -71,7 +81,7 @@ curl -X POST http://localhost:4000/webhooks/<workflowId> \
 {{ nodes["Fetch user"].body.email }} output of any earlier node, by name
 ```
 
-## Nodes in phase 1
+## Nodes
 
 | Node | What it does |
 | --- | --- |
@@ -82,6 +92,9 @@ curl -X POST http://localhost:4000/webhooks/<workflowId> \
 | Transform | Builds a new object from templates, no code |
 | Code | Short synchronous JavaScript with a 1 second limit |
 | Condition | Sends data down a `true` or `false` branch; the other branch is skipped |
+| LLM | One prompt to Claude or GPT models; text or JSON output; tokens and cost recorded |
+| AI agent | Model + your HTTP tools in a loop (max rounds configurable); returns the answer and a tool-call trace |
+| Human approval | Pauses the run until someone approves or rejects; continues on `approved` / `rejected` |
 
 ## Repository layout
 
@@ -113,7 +126,9 @@ See [docs/architecture.md](docs/architecture.md) for the design and the reasonin
 - Secrets live in environment variables only (`.env` is git-ignored; see `.env.example`). Nothing secret is committed.
 - Webhook payloads drop `Authorization` and `Cookie` headers before they are stored.
 - The Code node uses `node:vm` with a time limit. That isolates variables but is not a hard security boundary, which is fine for a self-hosted, single-team tool. A multi-tenant version should move it to a separate sandboxed process.
-- There is no login yet. Don't expose this to the internet as is.
+- The AI agent can only call the HTTP tools listed on its node; tool responses are truncated before going back to the model.
+- LLM costs are estimates from the list prices in `packages/engine/src/llm/models.ts`; check your provider's billing for exact numbers.
+- There is no login yet, so anyone who can reach the API can approve steps. Don't expose this to the internet as is.
 
 ## License
 

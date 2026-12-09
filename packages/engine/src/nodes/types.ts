@@ -1,3 +1,5 @@
+import type { LlmClient } from "../llm/types";
+import type { LlmUsage } from "../llm/models";
 import type { Json, WorkflowNode } from "../types";
 
 export interface NodeExecutionContext {
@@ -10,12 +12,25 @@ export interface NodeExecutionContext {
   scope: Record<string, unknown>;
   /** Aborted when the run is cancelled or times out. */
   signal: AbortSignal;
+  /** Outside services, injected by whoever runs the engine (worker or tests). */
+  services: NodeServices;
+}
+
+export interface NodeServices {
+  llm: LlmClient;
 }
 
 export interface NodeResult {
   output: Json;
   /** Which output handle to continue on. Defaults to "main". */
   handle?: string;
+  /** LLM tokens and cost spent by this step. */
+  usage?: LlmUsage;
+  /**
+   * Pause the run here (human approval). `output` is stored on the waiting
+   * step so the UI can show what needs deciding.
+   */
+  wait?: boolean;
 }
 
 export type NodeExecutor = (ctx: NodeExecutionContext) => Promise<NodeResult>;

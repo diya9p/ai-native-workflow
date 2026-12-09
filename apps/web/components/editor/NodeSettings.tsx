@@ -28,6 +28,10 @@ export function NodeSettings({ node, workflowId, onChange, onDelete }: Props) {
       </label>
       <p className="muted small">{spec.description}</p>
 
+      {node.data.nodeType === "human.approval" && (
+        <div className="callout small">When a run reaches this step it pauses. Approve or reject it in the Runs tab.</div>
+      )}
+
       {node.data.nodeType === "trigger.webhook" && (
         <div className="callout">
           <span className="small">Webhook URL (works while the workflow is active)</span>
@@ -58,7 +62,11 @@ function Field({ field, value, onChange }: { field: FieldSpec; value: Json | und
         <label className="field">
           {label}
           <select value={String(value ?? field.options?.[0] ?? "")} onChange={(e) => onChange(e.target.value)}>
-            {field.options?.map((o) => <option key={o}>{o}</option>)}
+            {field.options?.map((o) => (
+              <option key={o} value={o}>
+                {field.optionLabels?.[o] ?? o}
+              </option>
+            ))}
           </select>
         </label>
       );

@@ -8,10 +8,19 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const enabled = process.env.RUN_INTEGRATION === "1";
 
+// The DB pool and queues are module singletons shared by both suites: close them once, at the end.
+afterAll(async () => {
+  if (!enabled) return;
+  const { pool } = await import("../src/db/client");
+  const { closeQueues } = await import("../src/queue");
+  await closeQueues();
+  await pool.end();
+});
+
 describe.skipIf(!enabled)("API + worker (integration)", async () => {
   const { buildApp } = await import("../src/app");
-  const { db, pool } = await import("../src/db/client");
-  const { closeQueues, connection, RUNS_QUEUE } = await import("../src/queue");
+  const { db } = await import("../src/db/client");
+  const { connection, RUNS_QUEUE } = await import("../src/queue");
   const { processRun } = await import("../src/run-processor");
 
   let app: Awaited<ReturnType<typeof buildApp>>;
@@ -25,8 +34,6 @@ describe.skipIf(!enabled)("API + worker (integration)", async () => {
   afterAll(async () => {
     await worker.close();
     await app.close();
-    await closeQueues();
-    await pool.end();
   });
 
   async function waitForRun(runId: string) {
@@ -131,5 +138,82 @@ describe.skipIf(!enabled)("API + worker (integration)", async () => {
     // Used the stored trigger output (99999), not the payload (1): the step was not re-run.
     expect(done.output).toEqual({ priority: "high", amount: 99999 });
     expect(done.attempts).toBe(1);
+  });
+});
+
+describe.skipIf(!enabled)("approvals (integration)", async () => {
+  const { buildApp } = await import("../src/app");
+  const { db } = await import("../src/db/client");
+  const { connection, RUNS_QUEUE } = await import("../src/queue");
+  const { processRun } = await import("../src/run-processor");
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let worker: Worker;
+
+  beforeAll(async () => {
+    app = await buildApp({ db, logger: false });
+    worker = new Worker(RUNS_QUEUE, (job) => processRun(db, job.data.runId), { connection });
+  });
+  afterAll(async () => {
+    await worker.close();
+    await app.close();
+  });
+
+  async function waitFor(runId: string, statuses: string[]) {
+    for (let i = 0; i < 50; i++) {
+      const run = (await app.inject({ method: "GET", url: `/api/runs/${runId}` })).json();
+      if (statuses.includes(run.status)) return run;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error(`run never reached ${statuses}`);
+  }
+
+  it("pauses for approval, then resumes down the chosen branch exactly once", async () => {
+    const wf = (
+      await app.inject({
+        method: "POST",
+        url: "/api/workflows",
+        payload: {
+          name: "Refund approval",
+          definition: {
+            nodes: [
+              { id: "t", type: "trigger.manual", name: "Start", position: { x: 0, y: 0 }, params: { samplePayload: { amount: 7500 } } },
+              { id: "ok", type: "human.approval", name: "Approve refund", position: { x: 0, y: 100 }, params: { title: "Refund ₹{{ input.amount }}?" } },
+              { id: "yes", type: "data.transform", name: "Refund", position: { x: -100, y: 200 }, params: { fields: { refunded: "{{ trigger.amount }}" } } },
+              { id: "no", type: "data.transform", name: "Decline", position: { x: 100, y: 200 }, params: { fields: { refunded: 0 } } },
+            ],
+            edges: [
+              { id: "e1", source: "t", target: "ok" },
+              { id: "e2", source: "ok", target: "yes", sourceHandle: "approved" },
+              { id: "e3", source: "ok", target: "no", sourceHandle: "rejected" },
+            ],
+          },
+        },
+      })
+    ).json();
+
+    const { runId } = (await app.inject({ method: "POST", url: `/api/workflows/${wf.id}/run`, payload: {} })).json();
+    const waiting = await waitFor(runId, ["waiting"]);
+    expect(waiting.steps.find((s: { nodeId: string }) => s.nodeId === "ok")).toMatchObject({ status: "waiting", output: { title: "Refund ₹7500?" } });
+
+    const inbox = (await app.inject({ method: "GET", url: "/api/approvals" })).json();
+    expect(inbox.some((a: { runId: string }) => a.runId === runId)).toBe(true);
+
+    const decide = (decision: string) =>
+      app.inject({ method: "POST", url: `/api/runs/${runId}/approvals/ok`, payload: { decision, comment: "looks fine" } });
+    expect((await decide("approve")).statusCode).toBe(200);
+    expect((await decide("reject")).statusCode).toBe(409); // already decided
+
+    const done = await waitFor(runId, ["success", "failed"]);
+    expect(done.status).toBe("success");
+    expect(done.output).toEqual({ refunded: 7500 });
+    expect(done.attempts).toBe(2);
+    const statuses = Object.fromEntries(done.steps.map((s: { nodeId: string; status: string }) => [s.nodeId, s.status]));
+    expect(statuses).toEqual({ t: "success", ok: "success", yes: "success", no: "skipped" });
+  });
+
+  it("rejects text-to-workflow without a provider key", async () => {
+    const res = await app.inject({ method: "POST", url: "/api/ai/generate-workflow", payload: { description: "every morning email me the weather" } });
+    if (process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY) return;
+    expect(res.statusCode).toBe(400);
   });
 });

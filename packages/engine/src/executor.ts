@@ -2,7 +2,8 @@ import { getNodeSpec } from "./catalog";
 import { NodeExecutionError } from "./errors";
 import { assertValidWorkflow, topologicalOrder } from "./graph";
 import { EXECUTORS } from "./nodes/index";
-import type { NodeExecutor } from "./nodes/index";
+import type { NodeExecutor, NodeServices } from "./nodes/index";
+import { noLlm } from "./llm/client";
 import { resolveTemplates } from "./template";
 import type { Json, RunResult, StepRecord, WorkflowDefinition, WorkflowEdge } from "./types";
 
@@ -26,6 +27,8 @@ export interface ExecuteOptions {
    */
   completedSteps?: StepRecord[];
   signal?: AbortSignal;
+  /** LLM client etc. Defaults to "nothing configured". */
+  services?: Partial<NodeServices>;
   /** Override node implementations, used by tests. */
   executors?: Record<string, NodeExecutor>;
 }
@@ -53,6 +56,7 @@ export async function executeWorkflow(def: WorkflowDefinition, options: ExecuteO
   const executors = options.executors ?? EXECUTORS;
   const signal = options.signal ?? new AbortController().signal;
   const hooks = options.hooks ?? {};
+  const services: NodeServices = { llm: options.services?.llm ?? noLlm };
   const previous = new Map((options.completedSteps ?? []).map((s) => [s.nodeId, s]));
 
   const order = topologicalOrder(def);
@@ -111,7 +115,11 @@ export async function executeWorkflow(def: WorkflowDefinition, options: ExecuteO
 
     try {
       const scope = { input, trigger: spec.kind === "trigger" ? input : triggerOutput, nodes: outputsByName };
-      const resolved = resolveTemplates(node.params, scope);
+      // Fill in {{ templates }}, except settings the node resolves itself later.
+      const deferred = new Set(spec.deferTemplates ?? []);
+      const resolved = Object.fromEntries(
+        Object.entries(node.params).map(([k, v]) => [k, deferred.has(k) ? v : resolveTemplates(v, scope)]),
+      );
       const parsed = spec.params.safeParse(resolved);
       if (!parsed.success) {
         const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "params"}: ${i.message}`).join("; ");
@@ -120,7 +128,17 @@ export async function executeWorkflow(def: WorkflowDefinition, options: ExecuteO
       const executor = executors[node.type];
       if (!executor) throw new NodeExecutionError(`No executor for node type "${node.type}"`);
 
-      const result = await executor({ node, params: parsed.data, input, scope, signal });
+      const result = await executor({ node, params: parsed.data, input, scope, signal, services });
+
+      if (result.wait) {
+        // Pause: store what needs deciding and stop. Resuming re-enters here
+        // with this step already decided (see completedSteps).
+        const waiting: StepRecord = { ...running, status: "waiting", output: result.output, usage: result.usage };
+        steps.set(node.id, waiting);
+        await hooks.onStepFinish?.(waiting);
+        return finish("waiting");
+      }
+
       const step: StepRecord = {
         ...running,
         status: "success",
@@ -128,6 +146,7 @@ export async function executeWorkflow(def: WorkflowDefinition, options: ExecuteO
         handle: result.handle ?? "main",
         finishedAt: now(),
         durationMs: Math.round(performance.now() - t0),
+        ...(result.usage ? { usage: result.usage } : {}),
       };
       steps.set(node.id, step);
       outputsByName[node.name] = result.output;

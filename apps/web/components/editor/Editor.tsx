@@ -6,10 +6,11 @@ import type { Connection, Edge, NodeTypes } from "@xyflow/react";
 import { addEdge, Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from "@xyflow/react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { RunDetail, RunSummary, Workflow } from "@/lib/api";
+import type { GeneratedWorkflow, RunDetail, RunSummary, Workflow } from "@/lib/api";
 import { ApiError, api } from "@/lib/api";
 import type { StepNode as StepNodeType } from "@/lib/flow";
 import { newId, toDefinition, toFlow } from "@/lib/flow";
+import { describeGeneration, GenerateDialog } from "./GenerateDialog";
 import { NodeSettings } from "./NodeSettings";
 import { DRAG_MIME, Palette } from "./Palette";
 import { RunPanel } from "./RunPanel";
@@ -40,6 +41,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [selectedRun, setSelectedRun] = useState<RunDetail | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showGenerate, setShowGenerate] = useState(false);
 
   // ---- load ---------------------------------------------------------------
   useEffect(() => {
@@ -54,7 +56,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
         setIssues(wf.issues);
         // Compare against the definition as the canvas rebuilds it, so key order matches.
         setSavedJson(JSON.stringify({ name: wf.name, def: toDefinition(flow.nodes, flow.edges) }));
-        setTimeout(() => fitView({ padding: 0.3, maxZoom: 1 }), 50);
+        setTimeout(() => fitView({ padding: "12%", maxZoom: 1, minZoom: 0.2 }), 200);
       })
       .catch((e: Error) => setMessage({ kind: "error", text: e.message }));
     api.listRuns(workflowId).then(setRuns).catch(() => undefined);
@@ -167,9 +169,32 @@ function EditorInner({ workflowId }: { workflowId: string }) {
     [workflowId],
   );
 
-  // Poll while the selected run is still going. (Phase 3 swaps this for server-sent events.)
+  async function decide(nodeId: string, decision: "approve" | "reject", comment: string) {
+    if (!selectedRun) return;
+    try {
+      await api.decide(selectedRun.id, nodeId, decision, comment || undefined);
+      await selectRun(selectedRun.id); // status goes back to queued, so polling resumes
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  function applyGenerated(wf: GeneratedWorkflow) {
+    const flow = toFlow(wf.definition);
+    setNodes(flow.nodes);
+    setEdges(flow.edges);
+    if (name.trim() === "" || name.startsWith("Untitled")) setName(wf.name);
+    setIssues(wf.issues);
+    setSelectedId(null);
+    setShowGenerate(false);
+    setMessage({ kind: wf.issues.length ? "error" : "ok", text: describeGeneration(wf) });
+    setTimeout(() => fitView({ padding: "12%", maxZoom: 1, minZoom: 0.2 }), 200);
+  }
+
+  // Poll while the selected run is still going. Stops while it waits for a person.
+  // (Phase 3 swaps polling for server-sent events.)
   useEffect(() => {
-    if (!selectedRun || selectedRun.status === "success" || selectedRun.status === "failed") return;
+    if (!selectedRun || ["success", "failed", "waiting"].includes(selectedRun.status)) return;
     const t = setTimeout(() => void selectRun(selectedRun.id), 600);
     return () => clearTimeout(t);
   }, [selectedRun, selectRun]);
@@ -192,6 +217,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
           <input type="checkbox" checked={workflow.active} onChange={toggleActive} />
           <span>{workflow.active ? "Active" : "Inactive"}</span>
         </label>
+        <button className="btn" onClick={() => setShowGenerate(true)}>✨ Generate</button>
         <button className="btn" onClick={save} disabled={busy || !dirty}>Save</button>
         <button className="btn primary" onClick={run} disabled={busy}>▶ Run</button>
       </header>
@@ -211,6 +237,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
               onNodeClick={(_, n) => { setSelectedId(n.id); setTab("settings"); }}
               onPaneClick={() => setSelectedId(null)}
               onNodesDelete={(deleted) => deleted.some((n) => n.id === selectedId) && setSelectedId(null)}
+              minZoom={0.2}
               defaultEdgeOptions={{ animated: false }}
               proOptions={{ hideAttribution: false }}
             >
@@ -244,10 +271,14 @@ function EditorInner({ workflowId }: { workflowId: string }) {
               selectedRun={selectedRun}
               onSelectRun={(id) => void selectRun(id)}
               onFocusNode={(id) => setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === id })))}
+              onDecide={decide}
             />
           )}
         </aside>
       </div>
+      {showGenerate && (
+        <GenerateDialog onClose={() => setShowGenerate(false)} onGenerated={applyGenerated} canvasHasWork={nodes.length > 1} />
+      )}
     </div>
   );
 }

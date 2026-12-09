@@ -1,10 +1,12 @@
 import type { StepRecord } from "@anw/engine";
-import { executeWorkflow, topologicalOrder } from "@anw/engine";
+import { createLlmClient, executeWorkflow, topologicalOrder } from "@anw/engine";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { config } from "./config";
 import type { Db } from "./db/client";
 import type { RunStepRow } from "./db/schema";
 import { runSteps, runs } from "./db/schema";
+
+const llm = createLlmClient({ anthropicApiKey: config.anthropicApiKey, openaiApiKey: config.openaiApiKey });
 
 function toStepRecord(row: RunStepRow): StepRecord {
   return {
@@ -17,6 +19,7 @@ function toStepRecord(row: RunStepRow): StepRecord {
     startedAt: row.startedAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString(),
     durationMs: row.durationMs ?? undefined,
+    usage: row.usage ?? undefined,
   };
 }
 
@@ -36,6 +39,7 @@ export async function processRun(db: Db, runId: string) {
   const [run] = await db.select().from(runs).where(eq(runs.id, runId));
   if (!run) return { skipped: "run not found" };
   if (run.status === "success" || run.status === "failed") return { skipped: "already finished" };
+  if (run.status === "waiting") return { skipped: "waiting for a human decision" };
 
   await db
     .update(runs)
@@ -66,6 +70,7 @@ export async function processRun(db: Db, runId: string) {
       startedAt: new Date(step.startedAt),
       finishedAt: step.finishedAt ? new Date(step.finishedAt) : null,
       durationMs: step.durationMs ?? null,
+      usage: step.usage ?? null,
     };
     await db
       .insert(runSteps)
@@ -79,10 +84,23 @@ export async function processRun(db: Db, runId: string) {
       completedSteps: finishedRows.map(toStepRecord),
       hooks: { onStepStart: saveStep, onStepFinish: saveStep },
       signal: AbortSignal.timeout(config.runTimeoutMs),
+      services: { llm },
     });
+    // Roll up AI spend across every step, including ones from earlier attempts.
+    const usages = result.steps.flatMap((s) => (s.usage ? [s.usage] : []));
+    const costUsd = usages.length ? usages.reduce((sum, u) => sum + (u.costUsd ?? 0), 0) : null;
+    const llmTokens = usages.length ? usages.reduce((sum, u) => sum + u.inputTokens + u.outputTokens, 0) : null;
     await db
       .update(runs)
-      .set({ status: result.status, output: result.output, error: result.error ?? null, finishedAt: new Date() })
+      .set({
+        status: result.status,
+        output: result.output,
+        error: result.error ?? null,
+        costUsd: costUsd === null ? null : Math.round(costUsd * 1e6) / 1e6,
+        llmTokens,
+        // A waiting run is not finished: it continues after the decision.
+        finishedAt: result.status === "waiting" ? null : new Date(),
+      })
       .where(eq(runs.id, runId));
     return { status: result.status };
   } catch (err) {

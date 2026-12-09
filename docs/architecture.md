@@ -1,4 +1,4 @@
-# Architecture (phase 1)
+# Architecture
 
 This page explains how a workflow goes from boxes on a canvas to a logged run, and why each piece is built the way it is.
 
@@ -102,9 +102,49 @@ All three triggers end in the same `startRun()`: insert the run row, then enqueu
 - `RunPanel.tsx` lists runs and shows each step's input and output. It polls every 600 ms while a run is live; phase 3 replaces that with server-sent events.
 - Saving an invalid draft is allowed (you never lose work), but running or activating needs a valid graph, and an active workflow can't be saved in a broken state.
 
-## Known limits in phase 1 (deliberate)
+## 8. Phase 2: AI-native features
+
+### One LLM interface, two providers (`packages/engine/src/llm/`)
+
+Nodes never import a vendor SDK. They call `services.llm.chat({ model, system, messages, tools })` and get back `{ text, toolCalls, usage }`.
+
+- `anthropic.ts` and `openai.ts` are thin adapters over each official SDK. They translate the neutral message list (`user`, `assistant`, `tool`) to each API's shape and back.
+- A model is named `"provider:model-id"` (e.g. `openai:gpt-6.2-sol`), so a node's settings fully say which provider runs it.
+- `createLlmClient()` is built from env keys. A provider with no key is simply unavailable, and a step that needs it fails with "set OPENAI_API_KEY".
+- The client is **injected** into the executor (`services`), so tests use a scripted fake (`test/fake-llm.ts`) and never call a real API.
+- The assistant's raw reply is carried along (`providerContent`) and sent back unchanged in multi-turn loops. Anthropic requires its thinking blocks to come back exactly as they were sent.
+- On Anthropic, requests opt into server-side refusal fallbacks, so a policy decline is retried on a fallback model instead of failing the step.
+
+**Cost tracking:** every response's token counts become `usage` on the step: `{ model, inputTokens, outputTokens, costUsd, calls }`. Cost is estimated from list prices in `models.ts`. The worker sums all steps into `runs.cost_usd` and `runs.llm_tokens`, so each run shows what its AI work cost.
+
+### LLM node and AI agent node
+
+- **LLM:** templates are filled into the prompt by the executor as for any node, then one call is made. JSON mode adds an instruction and parses the reply, tolerating code fences. A reply that isn't JSON fails the step and keeps the raw text for debugging.
+- **AI agent:** a hand-written tool loop (`nodes/agent.ts`), kept explicit so every step is visible in the run log. Tools are HTTP calls defined on the node (name, description, URL, JSON Schema for arguments). URLs use `{{ args.x }}` (URL-encoded). The loop calls the model, runs any requested tools in parallel, sends the results back and repeats until the model answers or `maxIterations` is reached; then it asks for a final answer without tools. The output includes a trace of every tool call.
+  - Because tool URLs contain `{{ args.* }}`, which only exist at tool-call time, the catalog marks `tools` as `deferTemplates`: the executor leaves those templates for the node to fill in.
+
+### Human approval: pausing and resuming a run
+
+This uses the durability seam from phase 1, not a separate mechanism:
+
+1. The approval node returns `{ wait: true, output: { title, details } }`. The executor records the step as **waiting** and returns run status **waiting**. The worker job completes, so no worker is blocked while a person thinks.
+2. `POST /api/runs/:id/approvals/:nodeId` marks that step **success** with handle `approved` or `rejected`, sets the run back to `queued` and enqueues it again. Both updates check the current state (`WHERE status = 'waiting'`), so a double click or two approvers racing get a 409 instead of deciding twice.
+3. The worker runs the workflow again with `completedSteps` loaded from the database. Every finished step, including the decided approval, is reused, and execution continues down the chosen branch.
+
+The re-queued job needs a new BullMQ job id (`runId:approval:<time>`), because BullMQ keeps finished jobs for a while and silently drops a duplicate id.
+
+### Text to workflow (`ai/generate.ts`)
+
+1. The system prompt is generated from the node catalog (types, outputs, fields, example params, template rules), so new node types are picked up automatically.
+2. The model returns JSON `{ name, nodes, edges }`. We never trust it: it is converted to a definition, laid out with `autoLayout()` (layered by depth, left to right), and run through `findWorkflowIssues()`, the same validator as for hand-drawn graphs.
+3. If there are issues, they are sent back to the model ("That workflow has problems: …") for up to 3 attempts. The best attempt is returned with any remaining issues, and the editor shows them.
+4. The result is a draft on the canvas. Nothing is saved until the user presses Save.
+
+## Known limits (deliberate)
 
 - No retries or per-node error branches yet (phase 3).
+- A run waits at the first approval it reaches; other branches continue only after the decision.
+- Per-node evals and export as MCP tools are not built yet.
 - The Code node is synchronous with a 1 second limit, using `node:vm`, which is not a hard sandbox.
 - No authentication or multi-tenancy.
 - Run log updates poll rather than stream.

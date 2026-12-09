@@ -21,4 +21,7 @@ export const config = {
   workerConcurrency: int("WORKER_CONCURRENCY", 5),
   /** Hard limit for a whole run. */
   runTimeoutMs: int("RUN_TIMEOUT_MS", 5 * 60_000),
+  /** LLM provider keys. Either is optional; AI nodes say which one is missing. */
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY || undefined,
+  openaiApiKey: process.env.OPENAI_API_KEY || undefined,
 };

@@ -1,9 +1,9 @@
-import type { Json, StepStatus, WorkflowDefinition } from "@anw/engine";
+import type { Json, LlmUsage, StepStatus, WorkflowDefinition } from "@anw/engine";
 import { sql } from "drizzle-orm";
-import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
-export const runStatus = pgEnum("run_status", ["queued", "running", "success", "failed"]);
-export const stepStatus = pgEnum("step_status", ["running", "success", "failed", "skipped"]);
+export const runStatus = pgEnum("run_status", ["queued", "running", "success", "failed", "waiting"]);
+export const stepStatus = pgEnum("step_status", ["running", "success", "failed", "skipped", "waiting"]);
 
 /** A saved workflow. `definition` is the whole graph as JSON. */
 export const workflows = pgTable("workflows", {
@@ -40,6 +40,9 @@ export const runs = pgTable(
     error: text("error"),
     /** How many times a worker has picked this run up. >1 means it resumed. */
     attempts: integer("attempts").notNull().default(0),
+    /** Sum of estimated LLM cost over all steps (null when no AI node ran). */
+    costUsd: doublePrecision("cost_usd"),
+    llmTokens: integer("llm_tokens"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -72,6 +75,8 @@ export const runSteps = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     durationMs: integer("duration_ms"),
+    /** Tokens and estimated cost for AI steps. */
+    usage: jsonb("usage").$type<LlmUsage>(),
   },
   (t) => [uniqueIndex("run_steps_run_node_uq").on(t.runId, t.nodeId)],
 );
