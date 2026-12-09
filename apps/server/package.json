@@ -1,0 +1,39 @@
+{
+  "name": "@anw/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "REST API, webhook receiver and BullMQ worker that runs workflows.",
+  "scripts": {
+    "dev": "concurrently -n api,worker -c blue,magenta \"tsx watch --env-file-if-exists=../../.env src/api.ts\" \"tsx watch --env-file-if-exists=../../.env src/worker.ts\"",
+    "dev:api": "tsx watch --env-file-if-exists=../../.env src/api.ts",
+    "dev:worker": "tsx watch --env-file-if-exists=../../.env src/worker.ts",
+    "build": "tsup",
+    "start:api": "node dist/api.js",
+    "start:worker": "node dist/worker.js",
+    "migrate": "tsx --env-file-if-exists=../../.env src/migrate.ts",
+    "db:generate": "drizzle-kit generate",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@anw/engine": "workspace:*",
+    "@fastify/cors": "^11.4.3",
+    "bullmq": "^6.7.13",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.8",
+    "ioredis": "^6.1.1",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "concurrently": "^10.1.0",
+    "drizzle-kit": "^0.31.11",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

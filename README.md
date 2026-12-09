@@ -1,2 +1,120 @@
 # ai-native-workflow
-AI-native workflow automation with durable runs
+
+AI-native visual workflow automation with durable runs. Think n8n or Zapier, built around three ideas:
+
+1. **Reliability first.** Every run and every step is stored, so you can see exactly what happened, and runs can resume after a crash instead of starting over.
+2. **India-first integrations** (coming in phase 4): WhatsApp via Twilio, Razorpay and Google Sheets.
+3. **AI-native** (coming in phase 2): LLM nodes with cost and eval tracking, and workflows exported as MCP tools.
+
+![Editor with a run log](docs/editor.png)
+
+## Status
+
+| Phase | Scope | State |
+| --- | --- | --- |
+| 1. Core | Canvas editor, workflow engine, manual / webhook / schedule triggers, HTTP / transform / code / condition nodes, run logs | **This release** |
+| 2. AI-native | LLM nodes, per-node cost and evals, export as MCP tools | Planned |
+| 3. Reliability | Retries with backoff, step replay, idempotency keys, live run streaming | Planned (engine already has the resume seam) |
+| 4. Integrations and launch | WhatsApp (Twilio), Razorpay, Google Sheets, deploy | Planned |
+
+## Quick start (Docker)
+
+Needs Docker with Compose v2.
+
+```bash
+cp .env.example .env        # optional, defaults work
+docker compose up --build
+```
+
+Then open http://localhost:3000, create a workflow, drag nodes from the left, connect them and press **Run**.
+
+| Service | URL / port | What it is |
+| --- | --- | --- |
+| web | http://localhost:3000 | Next.js editor |
+| api | http://localhost:4000 | Fastify REST API and webhook receiver |
+| worker | n/a | BullMQ worker that executes runs (scale with `--scale worker=3`) |
+| postgres | 5432 | Workflows, runs and the step log |
+| redis | 6379 | Job queue and cron schedules |
+
+## Local development (without building images)
+
+Needs Node 22+ and pnpm 10 (`corepack enable`).
+
+```bash
+pnpm install
+docker compose up -d postgres redis     # just the databases
+cp .env.example .env
+pnpm --filter @anw/server migrate       # create tables
+pnpm dev                                # web on :3000, api on :4000, worker
+```
+
+## Try it
+
+**Manual run:** a new workflow starts with a Manual trigger. Its test payload is in the node settings. Press Run, then open the Runs tab to see each step's input, output and timing. The canvas colours each node by its result.
+
+**Webhook / HTTP trigger:** use a Webhook trigger, turn the workflow **Active**, then:
+
+```bash
+curl -X POST http://localhost:4000/webhooks/<workflowId> \
+  -H 'content-type: application/json' -d '{"amount": 499}'
+```
+
+`async` mode answers `202 {"runId": ...}` at once (good for payment or messaging webhooks). `sync` mode waits and answers with the last node's output, so a workflow can act as a small API.
+
+**Schedule:** use a Schedule trigger with a cron expression (time zone defaults to `Asia/Kolkata`) and turn the workflow Active.
+
+**Templates:** any text setting can pull data from earlier steps:
+
+```
+{{ input.body.amount }}              output of the node connected to this one
+{{ trigger.query.page }}             what started the run
+{{ nodes["Fetch user"].body.email }} output of any earlier node, by name
+```
+
+## Nodes in phase 1
+
+| Node | What it does |
+| --- | --- |
+| Manual trigger | Starts a run from the editor or `POST /api/workflows/:id/run` |
+| Webhook / HTTP trigger | Starts a run from `ANY /webhooks/:id`, async or sync |
+| Schedule | Starts a run on a cron schedule |
+| HTTP request | Calls any API; parses JSON; can fail or continue on 4xx/5xx |
+| Transform | Builds a new object from templates, no code |
+| Code | Short synchronous JavaScript with a 1 second limit |
+| Condition | Sends data down a `true` or `false` branch; the other branch is skipped |
+
+## Repository layout
+
+```
+packages/engine   Graph model, validation, templates, node implementations, executor. No DB or queue code.
+apps/server       Fastify API, webhook route, BullMQ worker, Drizzle schema and migrations.
+apps/web          Next.js + React Flow editor and run log.
+docs/             Architecture notes.
+```
+
+## Tests
+
+```bash
+pnpm test                    # engine unit tests
+pnpm typecheck
+
+# API + worker against real Postgres and Redis:
+docker compose up -d postgres redis
+pnpm --filter @anw/server migrate
+RUN_INTEGRATION=1 pnpm --filter @anw/server test
+```
+
+## How it works
+
+See [docs/architecture.md](docs/architecture.md) for the design and the reasoning behind it.
+
+## Security notes
+
+- Secrets live in environment variables only (`.env` is git-ignored; see `.env.example`). Nothing secret is committed.
+- Webhook payloads drop `Authorization` and `Cookie` headers before they are stored.
+- The Code node uses `node:vm` with a time limit. That isolates variables but is not a hard security boundary, which is fine for a self-hosted, single-team tool. A multi-tenant version should move it to a separate sandboxed process.
+- There is no login yet. Don't expose this to the internet as is.
+
+## License
+
+[MIT](LICENSE)
