@@ -22,6 +22,8 @@ export interface FieldSpec {
   optionLabels?: Record<string, string>;
   placeholder?: string;
   help?: string;
+  /** Show the field only when another setting has one of these values (e.g. per Razorpay operation). */
+  showIf?: { key: string; values: string[] };
 }
 
 export interface NodeSpec {
@@ -35,7 +37,7 @@ export interface NodeSpec {
   params: z.ZodType<Record<string, unknown>>;
   defaults: Record<string, unknown>;
   /** Palette section. */
-  category: "Triggers" | "Actions" | "AI" | "People";
+  category: "Triggers" | "Actions" | "AI" | "People" | "Integrations";
   /**
    * Settings whose {{ templates }} the node fills in itself, later, with its
    * own data (e.g. agent tools use {{ args.city }}). The executor leaves them as is.
@@ -70,12 +72,21 @@ const webhookTrigger = {
   fields: [
     { key: "method", label: "Method", type: "select", options: ["POST", "GET", "PUT", "ANY"] },
     { key: "responseMode", label: "Response", type: "select", options: ["async", "sync"] },
+    {
+      key: "verify",
+      label: "Verify sender",
+      type: "select",
+      options: ["none", "twilio", "razorpay"],
+      optionLabels: { none: "No check", twilio: "Twilio signature (incoming WhatsApp)", razorpay: "Razorpay signature (payment events)" },
+      help: "Rejects requests that were not signed by the service. Uses TWILIO_AUTH_TOKEN or RAZORPAY_WEBHOOK_SECRET on the server.",
+    },
   ],
   params: z.object({
     method: z.enum(["POST", "GET", "PUT", "ANY"]).default("POST"),
     responseMode: z.enum(["async", "sync"]).default("async"),
+    verify: z.enum(["none", "twilio", "razorpay"]).default("none"),
   }),
-  defaults: { method: "POST", responseMode: "async" },
+  defaults: { method: "POST", responseMode: "async", verify: "none" },
 } satisfies NodeSpec;
 
 const scheduleTrigger = {
@@ -308,6 +319,100 @@ const approval = {
   defaults: { title: "Approve this step?", details: "{{ input }}" },
 } satisfies NodeSpec;
 
+const bool = z.union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")]);
+
+const whatsappSend = {
+  category: "Integrations",
+  type: "whatsapp.send",
+  kind: "action",
+  label: "WhatsApp message",
+  description:
+    "Sends a WhatsApp message through Twilio. Free text works within 24 hours of the customer's last message (or in the Twilio Sandbox); otherwise use an approved template (Content SID).",
+  outputs: ["main"],
+  fields: [
+    { key: "to", label: "To (phone number)", type: "text", placeholder: "{{ trigger.body.From }} or +919876543210" },
+    { key: "body", label: "Message", type: "textarea", placeholder: "Hi {{ input.name }}, your order {{ input.orderId }} is confirmed." },
+    { key: "mediaUrl", label: "Image or PDF URL (optional)", type: "text" },
+    { key: "contentSid", label: "Template Content SID (optional)", type: "text", placeholder: "HX...", help: "For messages outside the 24-hour window" },
+    { key: "contentVariables", label: "Template variables", type: "keyvalue", help: 'e.g. 1 = {{ input.name }}' },
+  ],
+  params: z.object({
+    to: z.string().min(1, "to is required"),
+    body: z.string().default(""),
+    mediaUrl: z.string().default(""),
+    contentSid: z.string().default(""),
+    contentVariables: z.record(z.string(), z.string()).default({}),
+  }),
+  defaults: { to: "{{ trigger.body.From }}", body: "Thanks! We got your message: {{ trigger.body.Body }}", mediaUrl: "", contentSid: "", contentVariables: {} },
+} satisfies NodeSpec;
+
+const razorpayNode = {
+  category: "Integrations",
+  type: "razorpay.payments",
+  kind: "action",
+  label: "Razorpay",
+  description:
+    "Create a payment link, refund a payment or check a payment, with Razorpay (test keys while building). Amounts are in rupees. Payment links are safe to retry: the same step never creates two.",
+  outputs: ["main"],
+  fields: [
+    {
+      key: "operation",
+      label: "Action",
+      type: "select",
+      options: ["createPaymentLink", "refundPayment", "fetchPayment"],
+      optionLabels: { createPaymentLink: "Create payment link", refundPayment: "Refund a payment", fetchPayment: "Get a payment" },
+    },
+    { key: "amount", label: "Amount (₹)", type: "text", placeholder: "{{ input.amount }}", showIf: { key: "operation", values: ["createPaymentLink", "refundPayment"] }, help: "Empty on a refund = full refund" },
+    { key: "description", label: "What it is for", type: "text", placeholder: "Order {{ input.orderId }}", showIf: { key: "operation", values: ["createPaymentLink"] } },
+    { key: "customerName", label: "Customer name", type: "text", showIf: { key: "operation", values: ["createPaymentLink"] } },
+    { key: "customerPhone", label: "Customer phone", type: "text", placeholder: "+919876543210", showIf: { key: "operation", values: ["createPaymentLink"] } },
+    { key: "customerEmail", label: "Customer email", type: "text", showIf: { key: "operation", values: ["createPaymentLink"] } },
+    { key: "callbackUrl", label: "Redirect after payment (optional)", type: "text", showIf: { key: "operation", values: ["createPaymentLink"] } },
+    { key: "paymentId", label: "Payment id", type: "text", placeholder: "{{ trigger.body.payload.payment.entity.id }}", showIf: { key: "operation", values: ["refundPayment", "fetchPayment"] } },
+    { key: "notes", label: "Notes", type: "keyvalue", showIf: { key: "operation", values: ["createPaymentLink", "refundPayment"] } },
+  ],
+  params: z.object({
+    operation: z.enum(["createPaymentLink", "refundPayment", "fetchPayment"]).default("createPaymentLink"),
+    amount: z.union([z.string(), z.number()]).optional(),
+    currency: z.string().default("INR"),
+    description: z.string().default(""),
+    customerName: z.string().default(""),
+    customerPhone: z.string().default(""),
+    customerEmail: z.string().default(""),
+    callbackUrl: z.string().default(""),
+    paymentId: z.string().default(""),
+    notes: z.record(z.string(), z.string()).default({}),
+  }).superRefine((p, ctx) => {
+    if (p.operation === "createPaymentLink" && (p.amount === undefined || p.amount === "")) ctx.addIssue({ code: "custom", path: ["amount"], message: "amount is required" });
+    if (p.operation !== "createPaymentLink" && !p.paymentId) ctx.addIssue({ code: "custom", path: ["paymentId"], message: "paymentId is required" });
+  }),
+  defaults: { operation: "createPaymentLink", amount: "499", description: "Order {{ input.orderId }}", customerName: "", customerPhone: "", customerEmail: "", callbackUrl: "", paymentId: "", notes: {} },
+} satisfies NodeSpec;
+
+const sheetsNode = {
+  category: "Integrations",
+  type: "sheets.rows",
+  kind: "action",
+  label: "Google Sheets",
+  description: "Adds a row to a Google Sheet or reads its rows. Share the sheet with the server's service-account email first.",
+  outputs: ["main"],
+  fields: [
+    { key: "operation", label: "Action", type: "select", options: ["appendRow", "readRows"], optionLabels: { appendRow: "Add a row", readRows: "Read rows" } },
+    { key: "spreadsheet", label: "Sheet URL or id", type: "text", placeholder: "https://docs.google.com/spreadsheets/d/..." },
+    { key: "range", label: "Tab and columns", type: "text", placeholder: "Sheet1!A:E" },
+    { key: "row", label: "Row values (JSON list)", type: "json", help: 'e.g. ["{{ input.orderId }}", "{{ input.amount }}"]', showIf: { key: "operation", values: ["appendRow"] } },
+    { key: "firstRowIsHeader", label: "First row is a header", type: "select", options: ["true", "false"], showIf: { key: "operation", values: ["readRows"] } },
+  ],
+  params: z.object({
+    operation: z.enum(["appendRow", "readRows"]).default("appendRow"),
+    spreadsheet: z.string().min(1, "spreadsheet is required"),
+    range: z.string().default("Sheet1"),
+    row: z.unknown().optional(),
+    firstRowIsHeader: bool.default(true),
+  }),
+  defaults: { operation: "appendRow", spreadsheet: "", range: "Sheet1!A:E", row: ["{{ trigger.orderId }}", "{{ input.amount }}", "{{ input.status }}"], firstRowIsHeader: "true" },
+} satisfies NodeSpec;
+
 export const NODE_SPECS: NodeSpec[] = [
   manualTrigger,
   webhookTrigger,
@@ -319,6 +424,9 @@ export const NODE_SPECS: NodeSpec[] = [
   llm,
   agent,
   approval,
+  whatsappSend,
+  razorpayNode,
+  sheetsNode,
 ];
 
 const byType = new Map(NODE_SPECS.map((s) => [s.type, s]));

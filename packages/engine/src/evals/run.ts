@@ -3,6 +3,10 @@ import { addUsage, DEFAULT_MODEL } from "../llm/models";
 import type { LlmUsage } from "../llm/models";
 import { extractJson } from "../nodes/llm";
 import type { NodeServices } from "../nodes/types";
+import { noSecrets } from "../secrets";
+
+/** Evals need an LLM; secrets are optional (AI steps do not use them). */
+export type EvalServices = Pick<NodeServices, "llm"> & Partial<NodeServices>;
 import { lookup } from "../template";
 import type { Json, WorkflowNode } from "../types";
 import type { EvalCaseInput, EvalCheck } from "./schema";
@@ -164,8 +168,9 @@ async function judge(
 export async function runEvalCase(
   node: WorkflowNode,
   evalCase: EvalCaseInput,
-  ctx: { services: NodeServices; signal?: AbortSignal },
+  ctx: { services: EvalServices; signal?: AbortSignal },
 ): Promise<EvalCaseResult> {
+  const services: NodeServices = { secrets: noSecrets, ...ctx.services };
   const signal = ctx.signal ?? new AbortController().signal;
   const input = (evalCase.input ?? null) as Json;
   const t0 = performance.now();
@@ -177,7 +182,7 @@ export async function runEvalCase(
       input,
       scope: { input, trigger: (evalCase.trigger ?? null) as Json, nodes: (evalCase.nodes ?? {}) as Record<string, Json> },
       signal,
-      services: ctx.services,
+      services,
       idempotencyKey: `eval:${node.id}:${evalCase.name}`,
     });
     output = result.output;
@@ -203,7 +208,7 @@ export async function runEvalCase(
   const checks: CheckResult[] = [];
   let judgeUsage: LlmUsage | undefined;
   for (const check of evalCase.checks) {
-    const { judgeUsage: ju, ...result } = await runCheck(check, { output, usage, durationMs, services: ctx.services, input, judgeModel });
+    const { judgeUsage: ju, ...result } = await runCheck(check, { output, usage, durationMs, services, input, judgeModel });
     if (ju) judgeUsage = addUsage(judgeUsage, ju);
     checks.push(result);
   }
@@ -217,7 +222,7 @@ export async function runEvalCase(
 export async function runEvalSuite(
   node: WorkflowNode,
   cases: EvalCaseInput[],
-  ctx: { services: NodeServices; signal?: AbortSignal; concurrency?: number },
+  ctx: { services: EvalServices; signal?: AbortSignal; concurrency?: number },
 ): Promise<EvalSuiteResult> {
   const results: EvalCaseResult[] = new Array(cases.length);
   let next = 0;

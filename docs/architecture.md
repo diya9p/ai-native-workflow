@@ -217,6 +217,50 @@ MCP (Model Context Protocol) is the standard way AI apps discover and call tools
 
 New tables `eval_cases` and `eval_runs`; `workflows.mcp` (jsonb).
 
+## 11. Phase 4: integrations and launch
+
+### Secrets (`packages/engine/src/secrets.ts`)
+
+Nodes get keys through `services.secrets.get(name)`, never `process.env`. The store only knows an allowlist of names (`SECRET_NAMES`), so a node, or a template someone writes, can't read `DATABASE_URL` or an LLM key. The worker builds it with `secretsFromEnv(process.env)`; tests pass a fake one. A missing key raises a non-retryable error that names the variable to set.
+
+### Integration nodes (`packages/engine/src/nodes/integrations/`)
+
+All three call the providers' REST APIs with `fetch` (no SDKs), through one helper, `callApi` in `shared.ts`. It adds a 20 second timeout and maps HTTP status to retry rules: 408, 425, 429 and 5xx are retryable, other 4xx are not, so the engine's retry settings (phase 3) do the right thing.
+
+- **WhatsApp** (`whatsapp.ts`): `POST /2010-04-01/Accounts/{sid}/Messages.json`, form-encoded with Basic auth. Numbers are normalised to `whatsapp:+E164`. Free text or a template (`ContentSid` + `ContentVariables`).
+- **Razorpay** (`razorpay.ts`): rupees are converted to paise. A payment link's `reference_id` is a hash of the step's idempotency key (`runId:nodeId`), and Razorpay rejects a duplicate `reference_id`. So if a retry or a crash re-runs the step, the node gets that error, looks the link up by `reference_id` and returns it with `reused: true`. Exactly one link per step, even though Razorpay has no idempotency header for this call. Refunds send the same hash as `receipt`.
+- **Google Sheets** (`sheets.ts`): service-account auth without a Google SDK: build a JWT, sign it with RS256 (`node:crypto`), swap it for an access token at Google's token URL, and cache the token until shortly before it expires. Then `values:append` or `values.get`.
+
+The base URLs are also secrets-store values (`TWILIO_API_BASE` etc.), which is how the tests point all three at one local fake server.
+
+### Signed webhooks and duplicates (`src/webhook-security.ts`, `routes/webhooks.ts`)
+
+The webhook route keeps the raw body (its own content-type parser) because signatures are computed over exact bytes:
+
+- **Razorpay:** hex HMAC-SHA256 of the raw body with `RAZORPAY_WEBHOOK_SECRET`, header `X-Razorpay-Signature`.
+- **Twilio:** base64 HMAC-SHA1 with the auth token over the full public URL plus the form fields sorted by name. Because the URL is part of it, the API must know its public address (`PUBLIC_API_URL`) when it runs behind a proxy.
+
+Comparisons use `timingSafeEqual`. A bad signature gets 401; a missing secret gets 500 (a setup error, not the caller's fault). Signature headers are dropped before the payload is stored.
+
+Providers retry deliveries. `deliveryId()` takes the provider's event id (`x-razorpay-event-id`, Twilio's idempotency token, or a generic `Idempotency-Key`), and `runs` has a unique index on `(workflow_id, dedupe_key)`. `startRun` inserts with `ON CONFLICT DO NOTHING`; if nothing was inserted it returns the existing run and enqueues nothing. The database, not a check-then-insert in code, decides, so two simultaneous deliveries can't both win.
+
+### Editor side (`apps/web`)
+
+- `FieldSpec.showIf` hides fields that don't apply (a refund has no customer name). The form is still generated from the catalog.
+- `GET /api/integrations` returns booleans only. The editor uses it to say "not set up" on a node and on the home page templates.
+- Templates (`packages/engine/src/templates.ts`) are plain `WorkflowDefinition`s, tested end to end against the fake providers.
+
+### Deployment (`render.yaml`, `src/worker-runtime.ts`, `src/auth.ts`)
+
+- `startWorkers()` is shared by `worker.ts` and the API. With `EMBEDDED_WORKER=true` the API starts the workers in its own process, so the stack fits Render's free plan (no background workers there). The queue design is unchanged; this only decides which process consumes it.
+- The web app reads the API address at request time: `layout.tsx` is rendered per request and writes `window.__ANW_API_URL__` from `API_URL`. One built image works on any host, and changing the URL needs no rebuild.
+- `EDITOR_PASSWORD` is a single shared bearer password on `/api/*` (health check, webhooks and `/mcp` excluded, they have their own checks). Server-sent events can't set headers, so it may also come as `?access_token=`.
+- Migrations run before the API starts (`node dist/migrate.js && node dist/api.js`); Drizzle's migrator is safe to run on every boot.
+
+### Schema changes (`drizzle/0004_webhook_dedupe.sql`)
+
+`runs.dedupe_key` plus a unique index on `(workflow_id, dedupe_key)`. Rows without a key (manual runs, replays) are not affected, since Postgres treats NULLs as distinct.
+
 ## Known limits (deliberate)
 
 - Retry waits hold a worker slot (capped at 5 minutes per wait). Very long backoffs would be better as delayed jobs.
@@ -226,4 +270,7 @@ New tables `eval_cases` and `eval_runs`; `workflows.mcp` (jsonb).
 - Eval suites run in the API request (max 50 cases per step).
 - MCP tool calls that outlast `MCP_TOOL_TIMEOUT_MS` return the run id instead of the result; MCP progress notifications are not sent yet.
 - The Code node is synchronous with a 1 second limit, using `node:vm`, which is not a hard sandbox.
-- No authentication or multi-tenancy.
+- No user accounts or multi-tenancy; `EDITOR_PASSWORD` is one shared password for a demo deployment.
+- The embedded worker (free hosting) shares a process with the API. Run them separately when traffic matters.
+- WhatsApp sends outside the 24-hour window need a template approved in Twilio; the node passes the Content SID but doesn't manage templates.
+- Integration nodes cover the common actions only (send, payment link, refund, fetch, append, read).

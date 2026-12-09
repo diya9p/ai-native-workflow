@@ -1,6 +1,6 @@
 import type { Json } from "@anw/engine";
 import { assertValidWorkflow, descendantsOf, isSettledStep, topologicalOrder } from "@anw/engine";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "./db/client";
 import type { RunRow, RunStepRow, WorkflowRow } from "./db/schema";
 import { runSteps, runs, workflows } from "./db/schema";
@@ -15,7 +15,7 @@ export type TriggerType = "manual" | "webhook" | "schedule" | "replay" | "mcp";
  * jobId = runId. If enqueueing fails the row stays "queued" and can be retried;
  * if the same run is enqueued twice, BullMQ ignores the duplicate jobId.
  */
-export async function startRun(db: Db, workflow: WorkflowRow, triggerType: TriggerType, payload: Json) {
+export async function startRun(db: Db, workflow: WorkflowRow, triggerType: TriggerType, payload: Json, options: { dedupeKey?: string } = {}) {
   assertValidWorkflow(workflow.definition);
   const [run] = await db
     .insert(runs)
@@ -25,10 +25,20 @@ export async function startRun(db: Db, workflow: WorkflowRow, triggerType: Trigg
       definition: workflow.definition,
       triggerType,
       triggerPayload: payload,
+      dedupeKey: options.dedupeKey ?? null,
     })
+    .onConflictDoNothing({ target: [runs.workflowId, runs.dedupeKey] })
     .returning();
-  const job = await getRunsQueue().add("run", { runId: run!.id }, { jobId: run!.id });
-  return { run: run!, job };
+  if (!run) {
+    // Same delivery seen before: hand back the run it already started.
+    const [existing] = await db
+      .select()
+      .from(runs)
+      .where(and(eq(runs.workflowId, workflow.id), eq(runs.dedupeKey, options.dedupeKey!)));
+    return { run: existing!, job: undefined, duplicate: true as const };
+  }
+  const job = await getRunsQueue().add("run", { runId: run.id }, { jobId: run.id });
+  return { run, job, duplicate: false as const };
 }
 
 /**

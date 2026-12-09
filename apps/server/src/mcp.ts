@@ -103,7 +103,7 @@ export function createMcpServer(db: Db) {
 
     const { run, job } = await startRun(db, wf, "mcp", payload);
     try {
-      await job.waitUntilFinished(getRunEvents(), config.mcpToolTimeoutMs);
+      await job?.waitUntilFinished(getRunEvents(), config.mcpToolTimeoutMs);
     } catch {
       // Failed or timed out; the run row says which.
     }

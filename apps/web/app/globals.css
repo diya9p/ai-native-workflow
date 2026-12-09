@@ -95,6 +95,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft
 .field { display: grid; gap: 4px; font-size: 13px; }
 .kv-row { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 4px; }
 .callout { display: grid; gap: 4px; background: var(--accent-soft); padding: 8px; border-radius: 6px; }
+.callout.warn { background: #fff4e5; color: #7a4b00; }
+.warn-text { color: #a15c00; }
 
 /* ---- canvas nodes ---- */
 .step-node { display: flex; align-items: center; gap: 10px; min-width: 190px; padding: 10px 14px; background: #fff; border: 1.5px solid var(--border); border-radius: 10px; box-shadow: 0 1px 2px rgb(0 0 0 / 5%); position: relative; }
@@ -182,3 +184,12 @@ details summary { cursor: pointer; font-size: 13px; margin-bottom: 4px; }
 .check-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .ok-text { color: var(--ok); }
 .modal pre { max-height: 180px; overflow: auto; }
+
+/* Templates on the home page */
+.templates { margin: 24px 0; }
+.templates h2 { font-size: 15px; margin: 0 0 8px; }
+.template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.template-card { display: grid; gap: 6px; align-content: start; text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; cursor: pointer; font: inherit; color: inherit; }
+.template-card:hover { border-color: var(--accent); }
+.template-needs { display: flex; flex-wrap: wrap; gap: 4px; }
+.auth-gate { width: min(360px, 92vw); }

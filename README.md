@@ -4,7 +4,9 @@ AI-native visual workflow automation with durable runs. Think n8n or Zapier, bui
 
 1. **Reliability first.** Every run and every step is stored. Steps retry with backoff, failures can branch, writes carry idempotency keys, runs resume after a worker crash instead of starting over, and any run can be replayed from any step.
 2. **AI-native.** Describe a workflow in English, LLM and agent nodes with cost per step, human approval steps, evals for every AI step, and any workflow callable by AI apps as an MCP tool.
-3. **India-first integrations** (coming in phase 4): WhatsApp via Twilio, Razorpay and Google Sheets.
+3. **India-first integrations.** WhatsApp via Twilio, Razorpay payment links and refunds, and Google Sheets, with signed webhooks and duplicate protection built in.
+
+**Deploy your own:** [render.yaml](render.yaml) sets up the whole stack on Render's free plan ([guide](docs/deploy.md)). **Demo script:** [docs/demo.md](docs/demo.md).
 
 ![Editor with a run log](docs/editor.png)
 
@@ -14,8 +16,8 @@ AI-native visual workflow automation with durable runs. Think n8n or Zapier, bui
 | --- | --- | --- |
 | 1. Core | Canvas editor, workflow engine, manual / webhook / schedule triggers, HTTP / transform / code / condition nodes, run logs | Done |
 | 2. AI-native | Describe a workflow in English, LLM and AI agent nodes, human approval steps, token and cost tracking per step | Done, including evals per AI step and MCP export |
-| 3. Reliability | Retries with backoff, error branches, idempotency keys, replay from any step, cancel, crash recovery, live run streaming | **This release** |
-| 4. Integrations and launch | WhatsApp (Twilio), Razorpay, Google Sheets, deploy | Planned |
+| 3. Reliability | Retries with backoff, error branches, idempotency keys, replay from any step, cancel, crash recovery, live run streaming | Done |
+| 4. Integrations and launch | WhatsApp (Twilio), Razorpay, Google Sheets, signed webhooks, templates, Render deploy, editor password | **This release** |
 
 ## Quick start (Docker)
 
@@ -26,7 +28,7 @@ cp .env.example .env        # optional, defaults work
 docker compose up --build
 ```
 
-Then open http://localhost:3000, create a workflow, drag nodes from the left, connect them and press **Run**.
+Then open http://localhost:3000, start from a template or create a workflow, drag nodes from the left, connect them and press **Run**.
 
 | Service | URL / port | What it is |
 | --- | --- | --- |
@@ -51,6 +53,14 @@ pnpm dev                                # web on :3000, api on :4000, worker
 ## Try it
 
 **Manual run:** a new workflow starts with a Manual trigger. Its test payload is in the node settings. Press Run, then open the Runs tab to see each step's input, output and timing. The canvas colours each node by its result.
+
+**Templates:** the home page offers three ready-made workflows: *Order → Razorpay payment link → WhatsApp*, *Razorpay payment → WhatsApp receipt + Sheets log* and *WhatsApp support with AI triage and approval*. Each shows which integrations it needs and whether the server has keys for them.
+
+![Workflow templates](docs/templates.png)
+
+**WhatsApp, Razorpay and Google Sheets:** set the keys as described in [docs/integrations.md](docs/integrations.md) (Twilio Sandbox, Razorpay test mode and a Google service account are all free). Keys live only in env vars; the editor only learns whether each integration is set up (`GET /api/integrations`). The Webhook trigger's **Verify sender** setting checks Twilio's or Razorpay's signature and refuses anything unsigned, and repeated deliveries of the same event start only one run.
+
+![Razorpay receipt workflow with WhatsApp and Sheets steps](docs/integrations.png)
 
 **Webhook / HTTP trigger:** use a Webhook trigger, turn the workflow **Active**, then:
 
@@ -117,6 +127,9 @@ curl -X POST http://localhost:4000/webhooks/<workflowId> \
 | LLM | One prompt to Claude or GPT models; text or JSON output; tokens and cost recorded |
 | AI agent | Model + your HTTP tools in a loop (max rounds configurable); returns the answer and a tool-call trace |
 | Human approval | Pauses the run until someone approves or rejects; continues on `approved` / `rejected` |
+| WhatsApp (Twilio) | Sends a WhatsApp message (text, media or an approved template); retries when Twilio is busy |
+| Razorpay | Creates a payment link (never twice for the same step), refunds or fetches a payment; amounts in rupees |
+| Google Sheets | Adds a row or reads rows (as objects when the first row is a header) via a service account |
 
 ## Repository layout
 
@@ -124,7 +137,8 @@ curl -X POST http://localhost:4000/webhooks/<workflowId> \
 packages/engine   Graph model, validation, templates, node implementations, executor. No DB or queue code.
 apps/server       Fastify API, webhook route, BullMQ worker, Drizzle schema and migrations.
 apps/web          Next.js + React Flow editor and run log.
-docs/             Architecture notes.
+docs/             Architecture, integrations setup, deploy guide, demo script.
+render.yaml       Render Blueprint (one-click deploy).
 ```
 
 ## Tests
@@ -153,7 +167,9 @@ See [docs/architecture.md](docs/architecture.md) for the design and the reasonin
 - Replay re-sends the stored trigger payload. Payloads are kept in Postgres, so treat the database as sensitive.
 - `/mcp` is open when `MCP_TOKEN` is empty (the API logs a warning). Set a long random token before exposing it beyond your machine: every exported workflow becomes callable by whoever holds it.
 - Eval runs call real models and cost money; the cost is shown on every eval run.
-- There is no login yet, so anyone who can reach the API can approve steps. Don't expose this to the internet as is.
+- There are no user accounts. For a public deployment set `EDITOR_PASSWORD`: the API then refuses `/api/*` without it, and the editor asks for it once. It is one shared password, fine for a demo, not a multi-user login.
+- Webhooks can require a Twilio or Razorpay signature (HMAC, checked in constant time). Signature headers are not stored with the payload.
+- Integration keys are read through an allowlist (`packages/engine/src/secrets.ts`), so a node can never read other env vars such as `DATABASE_URL`.
 
 ## License
 

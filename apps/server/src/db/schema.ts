@@ -65,11 +65,19 @@ export const runs = pgTable(
      * (crashed, or the run is between attempts).
      */
     cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+    /**
+     * Webhook delivery id (Razorpay event id, Twilio idempotency token).
+     * Unique per workflow, so a redelivered event does not start a second run.
+     */
+    dedupeKey: text("dedupe_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },
-  (t) => [index("runs_workflow_created_idx").on(t.workflowId, t.createdAt)],
+  (t) => [
+    index("runs_workflow_created_idx").on(t.workflowId, t.createdAt),
+    uniqueIndex("runs_workflow_dedupe_uq").on(t.workflowId, t.dedupeKey),
+  ],
 );
 
 /**

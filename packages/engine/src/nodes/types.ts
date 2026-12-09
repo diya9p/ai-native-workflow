@@ -1,4 +1,5 @@
 import type { LlmClient } from "../llm/types";
+import type { SecretStore } from "../secrets";
 import type { LlmUsage } from "../llm/models";
 import type { Json, WorkflowNode } from "../types";
 
@@ -24,6 +25,8 @@ export interface NodeExecutionContext {
 
 export interface NodeServices {
   llm: LlmClient;
+  /** Credentials for integration nodes, from server environment variables. */
+  secrets: SecretStore;
 }
 
 export interface NodeResult {

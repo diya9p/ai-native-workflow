@@ -3,10 +3,12 @@ import type { LlmClient } from "@anw/engine";
 import { createLlmClient, WorkflowValidationError } from "@anw/engine";
 import Fastify from "fastify";
 import { ZodError } from "zod";
+import { registerEditorAuth } from "./auth";
 import { config } from "./config";
 import type { Db } from "./db/client";
 import { aiRoutes } from "./routes/ai";
 import { evalRoutes } from "./routes/evals";
+import { integrationRoutes } from "./routes/integrations";
 import { mcpRoutes } from "./routes/mcp";
 import { runRoutes } from "./routes/runs";
 import { webhookRoutes } from "./routes/webhooks";
@@ -21,6 +23,8 @@ export async function buildApp({ db, logger = true, llm }: { db: Db; logger?: bo
     origin: config.corsOrigin.split(",").map((o) => o.trim()),
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   });
+
+  registerEditorAuth(app);
 
   // Webhook senders use all sorts of content types; keep non-JSON bodies as text.
   app.addContentTypeParser("*", { parseAs: "string" }, (_req, body, done) => done(null, body));
@@ -43,5 +47,6 @@ export async function buildApp({ db, logger = true, llm }: { db: Db; logger?: bo
   await app.register(runRoutes, { db });
   await app.register(evalRoutes, { db, llm: llmClient });
   await app.register(mcpRoutes, { db });
+  await app.register(integrationRoutes);
   return app;
 }
