@@ -17,8 +17,9 @@ services:
     region: singapore
     dockerfilePath: ./apps/server/Dockerfile
     dockerContext: .
-    # Migrations run before the API starts (pre-deploy commands are paid-only on Render).
-    dockerCommand: sh -c "node dist/migrate.js && node dist/api.js"
+    # start.sh runs migrations, then the API (pre-deploy commands are paid-only on Render).
+    # Keep this a single word: Render doesn't run dockerCommand through a shell.
+    dockerCommand: ./start.sh
     healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL

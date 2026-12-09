@@ -255,7 +255,7 @@ Providers retry deliveries. `deliveryId()` takes the provider's event id (`x-raz
 - `startWorkers()` is shared by `worker.ts` and the API. With `EMBEDDED_WORKER=true` the API starts the workers in its own process, so the stack fits Render's free plan (no background workers there). The queue design is unchanged; this only decides which process consumes it.
 - The web app reads the API address at request time: `layout.tsx` is rendered per request and writes `window.__ANW_API_URL__` from `API_URL`. One built image works on any host, and changing the URL needs no rebuild.
 - `EDITOR_PASSWORD` is a single shared bearer password on `/api/*` (health check, webhooks and `/mcp` excluded, they have their own checks). Server-sent events can't set headers, so it may also come as `?access_token=`.
-- Migrations run before the API starts (`node dist/migrate.js && node dist/api.js`); Drizzle's migrator is safe to run on every boot.
+- Migrations run before the API starts (`apps/server/start.sh`, the container command on Render; Render runs that command without a shell, so it is a single script). Drizzle's migrator is safe to run on every boot.
 
 ### Schema changes (`drizzle/0004_webhook_dedupe.sql`)
 
