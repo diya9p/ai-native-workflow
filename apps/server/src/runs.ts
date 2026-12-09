@@ -6,7 +6,7 @@ import type { RunRow, RunStepRow, WorkflowRow } from "./db/schema";
 import { runSteps, runs, workflows } from "./db/schema";
 import { getRunsQueue } from "./queue";
 
-export type TriggerType = "manual" | "webhook" | "schedule" | "replay";
+export type TriggerType = "manual" | "webhook" | "schedule" | "replay" | "mcp";
 
 /**
  * Creates a run and hands it to the worker.

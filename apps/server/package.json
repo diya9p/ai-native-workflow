@@ -19,6 +19,7 @@
   "dependencies": {
     "@anw/engine": "workspace:*",
     "@fastify/cors": "^11.4.3",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "bullmq": "^6.7.13",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",

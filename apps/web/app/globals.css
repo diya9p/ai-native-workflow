@@ -164,3 +164,21 @@ details summary { cursor: pointer; font-size: 13px; margin-bottom: 4px; }
 .live { font-size: 11px; color: var(--ok); }
 .live::before { content: "●"; margin-right: 4px; animation: blink 1.2s infinite; }
 @keyframes blink { 50% { opacity: 0.2; } }
+
+/* Evals and MCP */
+.evals { display: grid; gap: 8px; padding: 12px; }
+.eval-head { display: flex; align-items: center; gap: 8px; }
+.eval-history { display: flex; gap: 3px; height: 36px; align-items: flex-end; }
+.eval-bar { width: 14px; height: 100%; background: #eef0f3; border-radius: 3px; display: flex; align-items: flex-end; overflow: hidden; }
+.eval-bar span { width: 100%; display: block; }
+.eval-bar .ok { background: var(--ok); }
+.eval-bar .bad { background: var(--warn); }
+.check-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; font-size: 12px; }
+.check-list li { display: flex; gap: 6px; }
+.check-list li.ok > span:first-child { color: var(--ok); }
+.check-list li.bad > span:first-child { color: var(--bad); }
+.case-form { display: grid; gap: 8px; border: 1px solid var(--border); border-radius: 6px; padding: 10px; background: #fff; }
+.check-row { display: grid; grid-template-columns: 140px 1fr auto; gap: 6px; align-items: start; }
+.check-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ok-text { color: var(--ok); }
+.modal pre { max-height: 180px; overflow: auto; }

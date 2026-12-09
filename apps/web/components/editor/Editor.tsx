@@ -10,7 +10,9 @@ import type { GeneratedWorkflow, RunDetail, RunSummary, Workflow } from "@/lib/a
 import { ApiError, api, FINISHED_STATUSES } from "@/lib/api";
 import type { StepNode as StepNodeType } from "@/lib/flow";
 import { newId, toDefinition, toFlow } from "@/lib/flow";
+import { EvalPanel } from "./EvalPanel";
 import { describeGeneration, GenerateDialog } from "./GenerateDialog";
+import { McpDialog } from "./McpDialog";
 import { NodeSettings } from "./NodeSettings";
 import { DRAG_MIME, Palette } from "./Palette";
 import { RunPanel } from "./RunPanel";
@@ -37,11 +39,12 @@ function EditorInner({ workflowId }: { workflowId: string }) {
   const [issues, setIssues] = useState<string[]>([]);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [tab, setTab] = useState<"settings" | "runs">("settings");
+  const [tab, setTab] = useState<"settings" | "evals" | "runs">("settings");
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [selectedRun, setSelectedRun] = useState<RunDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [showGenerate, setShowGenerate] = useState(false);
+  const [showMcp, setShowMcp] = useState(false);
 
   // ---- load ---------------------------------------------------------------
   useEffect(() => {
@@ -159,9 +162,27 @@ function EditorInner({ workflowId }: { workflowId: string }) {
     }
   }
 
-  function showError(e: unknown) {
+  const showError = useCallback((e: unknown) => {
     if (e instanceof ApiError && e.issues.length) setIssues(e.issues);
     setMessage({ kind: "error", text: e instanceof Error ? e.message : String(e) });
+  }, []);
+
+  /** Evals run against the saved workflow, so save unsaved edits first. */
+  async function ensureSaved(): Promise<boolean> {
+    if (!dirty) return true;
+    return (await save()) !== null;
+  }
+
+  async function saveAsEval(runId: string, nodeId: string) {
+    try {
+      await api.evalFromStep(workflowId, runId, nodeId);
+      setSelectedId(nodeId);
+      setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === nodeId })));
+      setTab("evals");
+      setMessage({ kind: "ok", text: "Saved as an eval case. Adjust its checks if needed." });
+    } catch (e) {
+      showError(e);
+    }
   }
 
   // ---- run log --------------------------------------------------------------
@@ -260,6 +281,9 @@ function EditorInner({ workflowId }: { workflowId: string }) {
           <input type="checkbox" checked={workflow.active} onChange={toggleActive} />
           <span>{workflow.active ? "Active" : "Inactive"}</span>
         </label>
+        <button className="btn" onClick={() => setShowMcp(true)} title="Let AI apps call this workflow as a tool">
+          {workflow.mcp?.enabled ? "🔌 MCP tool" : "🔌 MCP"}
+        </button>
         <button className="btn" onClick={() => setShowGenerate(true)}>✨ Generate</button>
         <button className="btn" onClick={save} disabled={busy || !dirty}>Save</button>
         <button className="btn primary" onClick={run} disabled={busy}>▶ Run</button>
@@ -300,6 +324,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
         <aside className="side-panel">
           <nav className="tabs">
             <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>Node settings</button>
+            <button className={tab === "evals" ? "active" : ""} onClick={() => setTab("evals")}>Evals</button>
             <button className={tab === "runs" ? "active" : ""} onClick={() => setTab("runs")}>Runs ({runs.length})</button>
           </nav>
           {tab === "settings" &&
@@ -308,6 +333,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
             ) : (
               <p className="muted small pad">Select a node to edit it, or drag one in from the left.</p>
             ))}
+          {tab === "evals" && <EvalPanel workflowId={workflowId} node={selectedNode} ensureSaved={ensureSaved} onError={showError} />}
           {tab === "runs" && (
             <RunPanel
               runs={runs}
@@ -317,11 +343,15 @@ function EditorInner({ workflowId }: { workflowId: string }) {
               onDecide={decide}
               onCancel={cancelRun}
               onReplay={replay}
+              onSaveAsEval={saveAsEval}
               live={live}
             />
           )}
         </aside>
       </div>
+      {showMcp && (
+        <McpDialog workflow={workflow} onClose={() => setShowMcp(false)} onSaved={(mcp) => setWorkflow({ ...workflow, mcp })} />
+      )}
       {showGenerate && (
         <GenerateDialog onClose={() => setShowGenerate(false)} onGenerated={applyGenerated} canvasHasWork={nodes.length > 1} />
       )}

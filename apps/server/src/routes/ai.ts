@@ -1,8 +1,8 @@
-import { createLlmClient, generateWorkflow, MODELS } from "@anw/engine";
+import type { LlmClient } from "@anw/engine";
+import { generateWorkflow, MODELS } from "@anw/engine";
 import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { config } from "../config";
 import type { Db } from "../db/client";
 import { runSteps, runs } from "../db/schema";
 import { publishRunEvent } from "../events";
@@ -20,9 +20,7 @@ const decisionBody = z.object({
   decidedBy: z.string().max(200).optional(),
 });
 
-export async function aiRoutes(app: FastifyInstance, { db }: { db: Db }) {
-  const llm = createLlmClient({ anthropicApiKey: config.anthropicApiKey, openaiApiKey: config.openaiApiKey });
-
+export async function aiRoutes(app: FastifyInstance, { db, llm }: { db: Db; llm: LlmClient }) {
   /** Which providers have keys, so the editor can mark unusable models. */
   app.get("/api/ai/providers", async () => ({ providers: llm.available(), models: MODELS }));
 

@@ -3,7 +3,7 @@
 AI-native visual workflow automation with durable runs. Think n8n or Zapier, built around three ideas:
 
 1. **Reliability first.** Every run and every step is stored. Steps retry with backoff, failures can branch, writes carry idempotency keys, runs resume after a worker crash instead of starting over, and any run can be replayed from any step.
-2. **AI-native.** Describe a workflow in English, LLM and agent nodes with cost per step, and human approval steps. (Evals and export as MCP tools are next.)
+2. **AI-native.** Describe a workflow in English, LLM and agent nodes with cost per step, human approval steps, evals for every AI step, and any workflow callable by AI apps as an MCP tool.
 3. **India-first integrations** (coming in phase 4): WhatsApp via Twilio, Razorpay and Google Sheets.
 
 ![Editor with a run log](docs/editor.png)
@@ -13,7 +13,7 @@ AI-native visual workflow automation with durable runs. Think n8n or Zapier, bui
 | Phase | Scope | State |
 | --- | --- | --- |
 | 1. Core | Canvas editor, workflow engine, manual / webhook / schedule triggers, HTTP / transform / code / condition nodes, run logs | Done |
-| 2. AI-native | Describe a workflow in English, LLM and AI agent nodes, human approval steps, token and cost tracking per step | Done (evals and MCP export next) |
+| 2. AI-native | Describe a workflow in English, LLM and AI agent nodes, human approval steps, token and cost tracking per step | Done, including evals per AI step and MCP export |
 | 3. Reliability | Retries with backoff, error branches, idempotency keys, replay from any step, cancel, crash recovery, live run streaming | **This release** |
 | 4. Integrations and launch | WhatsApp (Twilio), Razorpay, Google Sheets, deploy | Planned |
 
@@ -81,6 +81,18 @@ curl -X POST http://localhost:4000/webhooks/<workflowId> \
 
 ![Replay from a step](docs/replay.png)
 
+**Evals for AI steps:** select an LLM or AI agent step and open the **Evals** tab. Add test cases (an input plus checks: contains, does not contain, regex, field equals, max cost, max time, or an AI judge with a plain-English rubric), or press **Save as eval case** on that step in any run to capture real traffic. **Run evals** runs the step against every case and shows the pass rate, the cost and what failed. Each eval run keeps a snapshot of the step's model and prompt, so the history shows which change helped. The judge uses the step's own model unless the check names another.
+
+![Evals for an AI step](docs/evals.png)
+
+**Use a workflow as an MCP tool:** press **🔌 MCP** in the editor, give the tool a name, a description and a JSON Schema for its arguments, and turn the workflow Active. AI apps that speak MCP (Claude, ChatGPT, IDE agents) connected to `http://localhost:4000/mcp` (Streamable HTTP) then see it as a tool. A call starts a normal run with the arguments as the trigger payload (under `body` for a Webhook trigger) and returns the run's output. Set `MCP_TOKEN` and clients must send `Authorization: Bearer <token>`.
+
+```json
+{ "mcpServers": { "workflows": { "type": "http", "url": "http://localhost:4000/mcp", "headers": { "Authorization": "Bearer <MCP_TOKEN>" } } } }
+```
+
+![Workflow exported as an MCP tool](docs/mcp.png)
+
 **Live updates:** the run panel follows the selected run over server-sent events (`GET /api/runs/:id/events`), so steps and retries appear as they happen.
 
 **Templates:** any text setting can pull data from earlier steps:
@@ -139,6 +151,8 @@ See [docs/architecture.md](docs/architecture.md) for the design and the reasonin
 - The AI agent can only call the HTTP tools listed on its node; tool responses are truncated before going back to the model.
 - LLM costs are estimates from the list prices in `packages/engine/src/llm/models.ts`; check your provider's billing for exact numbers.
 - Replay re-sends the stored trigger payload. Payloads are kept in Postgres, so treat the database as sensitive.
+- `/mcp` is open when `MCP_TOKEN` is empty (the API logs a warning). Set a long random token before exposing it beyond your machine: every exported workflow becomes callable by whoever holds it.
+- Eval runs call real models and cost money; the cost is shown on every eval run.
 - There is no login yet, so anyone who can reach the API can approve steps. Don't expose this to the internet as is.
 
 ## License

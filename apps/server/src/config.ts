@@ -21,6 +21,10 @@ export const config = {
   workerConcurrency: int("WORKER_CONCURRENCY", 5),
   /** Hard limit for a whole run. */
   runTimeoutMs: int("RUN_TIMEOUT_MS", 5 * 60_000),
+  /** How long an MCP tool call waits for its run before answering "still running". */
+  mcpToolTimeoutMs: int("MCP_TOOL_TIMEOUT_MS", 60_000),
+  /** Bearer token AI clients must send to /mcp. Unset = open (local development only). */
+  mcpToken: process.env.MCP_TOKEN || undefined,
   /** LLM provider keys. Either is optional; AI nodes say which one is missing. */
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || undefined,
   openaiApiKey: process.env.OPENAI_API_KEY || undefined,

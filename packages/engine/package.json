@@ -6,7 +6,8 @@
   "description": "Workflow graph model, validation and executor. No database or queue code lives here.",
   "exports": {
     ".": "./src/index.ts",
-    "./catalog": "./src/catalog.ts"
+    "./catalog": "./src/catalog.ts",
+    "./evals-schema": "./src/evals/schema.ts"
   },
   "scripts": {
     "test": "vitest run",

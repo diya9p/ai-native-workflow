@@ -1,16 +1,21 @@
 import cors from "@fastify/cors";
-import { WorkflowValidationError } from "@anw/engine";
+import type { LlmClient } from "@anw/engine";
+import { createLlmClient, WorkflowValidationError } from "@anw/engine";
 import Fastify from "fastify";
 import { ZodError } from "zod";
 import { config } from "./config";
 import type { Db } from "./db/client";
 import { aiRoutes } from "./routes/ai";
+import { evalRoutes } from "./routes/evals";
+import { mcpRoutes } from "./routes/mcp";
 import { runRoutes } from "./routes/runs";
 import { webhookRoutes } from "./routes/webhooks";
 import { workflowRoutes } from "./routes/workflows";
 
 /** Builds the HTTP app. Kept separate from api.ts so tests can call app.inject(). */
-export async function buildApp({ db, logger = true }: { db: Db; logger?: boolean }) {
+/** `llm` can be replaced in tests; by default it is built from the API keys in the environment. */
+export async function buildApp({ db, logger = true, llm }: { db: Db; logger?: boolean; llm?: LlmClient }) {
+  const llmClient = llm ?? createLlmClient({ anthropicApiKey: config.anthropicApiKey, openaiApiKey: config.openaiApiKey });
   const app = Fastify({ logger, bodyLimit: 1024 * 1024 });
   await app.register(cors, {
     origin: config.corsOrigin.split(",").map((o) => o.trim()),
@@ -34,7 +39,9 @@ export async function buildApp({ db, logger = true }: { db: Db; logger?: boolean
 
   await app.register(workflowRoutes, { db });
   await app.register(webhookRoutes, { db });
-  await app.register(aiRoutes, { db });
+  await app.register(aiRoutes, { db, llm: llmClient });
   await app.register(runRoutes, { db });
+  await app.register(evalRoutes, { db, llm: llmClient });
+  await app.register(mcpRoutes, { db });
   return app;
 }
