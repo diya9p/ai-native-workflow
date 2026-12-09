@@ -8,7 +8,6 @@ import {
   Hand,
   IndianRupee,
   MessageCircle,
-  Play,
   Plug,
   Plus,
   RotateCcw,
@@ -24,6 +23,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import type { IntegrationStatus, WorkflowSummary } from "@/lib/api";
 import { api } from "@/lib/api";
+import { stagger, trackSpotlight, useReveal } from "@/lib/motion";
 import { timeAgo } from "@/lib/time";
 
 export default function HomePage() {
@@ -34,6 +34,8 @@ export default function HomePage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
   const [creating, setCreating] = useState<string | null>(null);
+
+  useReveal([workflows]);
 
   useEffect(() => {
     api.listWorkflows().then(setWorkflows).catch((e: Error) => setError(e.message));
@@ -76,23 +78,24 @@ export default function HomePage() {
         <section className="hero">
           <div className="hero-glow" aria-hidden="true" />
           <div className="hero-copy">
-            <span className="eyebrow">
+            <span className="eyebrow enter" style={stagger(0)}>
               <Sparkles size={13} /> AI-native automation
             </span>
             <h1>
-              Automations that <span className="gradient-text">never drop a step.</span>
+              <span className="enter" style={stagger(1, 90)}>Automations that </span>
+              <span className="gradient-text enter" style={stagger(2, 90)}>never drop a step.</span>
             </h1>
-            <p className="lede">
+            <p className="lede enter" style={stagger(3, 90)}>
               Draw a workflow on the canvas or describe it in plain English. FlowForge runs it durably with retries, human approvals and a
               step-by-step log for every run.
             </p>
 
-            <form className="hero-form" onSubmit={(e) => void create(e)}>
+            <form className="hero-form enter" style={stagger(4, 90)} onSubmit={(e) => void create(e)}>
               <div className="input-wrap">
                 <WorkflowIcon size={16} className="input-icon" />
                 <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name your workflow, e.g. Refund triage" aria-label="New workflow name" />
               </div>
-              <button type="submit" className="btn primary lg" disabled={creating !== null}>
+              <button type="submit" className="btn primary lg shine" disabled={creating !== null}>
                 <Plus size={16} /> Create workflow
               </button>
               <button type="button" className="btn lg" disabled={creating !== null} onClick={(e) => void create(e, true)}>
@@ -101,10 +104,9 @@ export default function HomePage() {
             </form>
 
             <ul className="feature-row">
-              <li><RotateCcw size={14} /> Retries and replay</li>
-              <li><Hand size={14} /> Human approvals</li>
-              <li><FlaskConical size={14} /> Evals for AI steps</li>
-              <li><Plug size={14} /> MCP export</li>
+              {FEATURES.map(([Icon, label], i) => (
+                <li key={label} className="enter" style={stagger(i, 70, 500)}><Icon size={14} /> {label}</li>
+              ))}
             </ul>
           </div>
 
@@ -120,7 +122,7 @@ export default function HomePage() {
           </div>
         )}
 
-        <section id="workflows" className="section">
+        <section id="workflows" className="section reveal" data-reveal>
           <div className="section-head">
             <div>
               <h2>Your workflows</h2>
@@ -136,7 +138,7 @@ export default function HomePage() {
 
           {workflows === null && !error && (
             <div className="wf-grid">
-              {[0, 1, 2].map((i) => <div key={i} className="wf-card skeleton" />)}
+              {[0, 1, 2].map((i) => <div key={i} className="wf-card skeleton" style={stagger(i, 120)} />)}
             </div>
           )}
 
@@ -155,8 +157,8 @@ export default function HomePage() {
 
           {filtered && filtered.length > 0 && (
             <div className="wf-grid">
-              {filtered.map((wf) => (
-                <Link key={wf.id} href={`/workflows/${wf.id}`} className="wf-card">
+              {filtered.map((wf, i) => (
+                <Link key={wf.id} href={`/workflows/${wf.id}`} className="wf-card spotlight" style={stagger(i, 70)} onMouseMove={trackSpotlight}>
                   <div className="wf-card-top">
                     <span className="wf-icon"><WorkflowIcon size={16} /></span>
                     <span className={`status-chip ${wf.active ? "on" : "off"}`}>
@@ -175,7 +177,7 @@ export default function HomePage() {
           )}
         </section>
 
-        <section id="templates" className="section">
+        <section id="templates" className="section reveal" data-reveal>
           <div className="section-head">
             <div>
               <h2>Start from a template</h2>
@@ -183,8 +185,8 @@ export default function HomePage() {
             </div>
           </div>
           <div className="template-grid">
-            {WORKFLOW_TEMPLATES.map((t) => (
-              <button key={t.id} type="button" className="template-card" disabled={creating !== null} onClick={() => void startFromTemplate(t)}>
+            {WORKFLOW_TEMPLATES.map((t, i) => (
+              <button key={t.id} type="button" className="template-card spotlight" style={stagger(i, 80)} onMouseMove={trackSpotlight} disabled={creating !== null} onClick={() => void startFromTemplate(t)}>
                 <span className="template-icons">
                   {t.needs.map((n) => {
                     const Icon = NEED_ICONS[n];
@@ -223,31 +225,48 @@ function HeroCanvas() {
   return (
     <div className="hero-canvas" aria-hidden="true">
       <div className="hero-canvas-dots" />
-      <svg className="hero-edges" viewBox="0 0 100 100" preserveAspectRatio="none">
-        <path d="M42 20 C 49 20, 47 50, 54 50" vectorEffect="non-scaling-stroke" />
-        <path d="M73 58.5 C 73 76, 68 82, 58 82" vectorEffect="non-scaling-stroke" />
+      <svg className="hero-edges" viewBox="0 0 150 100">
+        <path d={EDGE_1} />
+        <path d={EDGE_2} />
+        {/* Data packets travelling along the edges */}
+        <circle r="1.5" className="packet">
+          <animateMotion dur="2.4s" repeatCount="indefinite" path={EDGE_1} keyPoints="0;1;1" keyTimes="0;0.5;1" calcMode="linear" />
+        </circle>
+        <circle r="1.5" className="packet">
+          <animateMotion dur="2.4s" begin="1.2s" repeatCount="indefinite" path={EDGE_2} keyPoints="0;1;1" keyTimes="0;0.5;1" calcMode="linear" />
+        </circle>
       </svg>
-      <div className="mini-node cat-triggers" style={{ left: "4%", top: "11%" }}>
+      <div className="mini-node m1 cat-triggers" style={{ left: "4%", top: "11%" }}>
         <span className="mini-icon"><MessageCircle size={14} /></span>
         <span><b>WhatsApp message</b><i>Webhook</i></span>
         <span className="mini-badge ok">✓ 12ms</span>
       </div>
-      <div className="mini-node cat-ai" style={{ left: "54%", top: "42%" }}>
+      <div className="mini-node m2 cat-ai" style={{ left: "54%", top: "42%" }}>
         <span className="mini-icon"><Bot size={14} /></span>
         <span><b>Triage with AI</b><i>LLM · $0.0006</i></span>
         <span className="mini-badge ok">✓ 840ms</span>
       </div>
-      <div className="mini-node cat-people" style={{ left: "20%", top: "73%" }}>
+      <div className="mini-node m3 cat-people" style={{ left: "20%", top: "73%" }}>
         <span className="mini-icon"><Hand size={14} /></span>
         <span><b>Approve refund</b><i>Human approval</i></span>
         <span className="mini-badge wait">waiting</span>
       </div>
-      <div className="hero-run">
-        <Play size={11} /> Run #a41f · live
+      <div className="hero-run"><span className="live-dot" />
+        Run #a41f · live
       </div>
     </div>
   );
 }
+
+const EDGE_1 = "M63 20 C 73.5 20, 70.5 50, 81 50";
+const EDGE_2 = "M109.5 58.5 C 109.5 76, 102 82, 87 82";
+
+const FEATURES: Array<[typeof Sparkles, string]> = [
+  [RotateCcw, "Retries and replay"],
+  [Hand, "Human approvals"],
+  [FlaskConical, "Evals for AI steps"],
+  [Plug, "MCP export"],
+];
 
 const NEED_LABELS: Record<WorkflowTemplate["needs"][number], string> = {
   whatsapp: "WhatsApp",
