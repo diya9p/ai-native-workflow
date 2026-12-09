@@ -2,6 +2,7 @@
 
 import type { EvalCheck, EvalCheckType, Json } from "@anw/engine";
 import { CHECK_LABELS, EVAL_NODE_TYPES, evalCaseSchema } from "@anw/engine/evals-schema";
+import { FlaskConical, Play, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { EvalCase, EvalRun, EvalRunSummary, NewEvalCase } from "@/lib/api";
 import { api, formatCost } from "@/lib/api";
@@ -54,9 +55,13 @@ export function EvalPanel({ workflowId, node, ensureSaved, onError }: Props) {
 
   if (!node || !isAi) {
     return (
-      <div className="pad small muted">
-        Select an <strong>LLM</strong> or <strong>AI agent</strong> step to test it. Evals run the step against saved test cases and
-        check the output, so you can change a prompt or model and see at once if it got better or worse.
+      <div className="panel-empty">
+        <div className="empty-icon"><FlaskConical size={20} /></div>
+        <h3>Test your AI steps</h3>
+        <p className="muted small">
+          Select an <strong>LLM</strong> or <strong>AI agent</strong> step. Evals run it against saved test cases and check the output, so you
+          can change a prompt or model and see at once if it got better or worse.
+        </p>
       </div>
     );
   }
@@ -109,7 +114,7 @@ export function EvalPanel({ workflowId, node, ensureSaved, onError }: Props) {
         )}
         <div className="spacer" />
         <button className="btn small primary" disabled={running || cases.length === 0} onClick={() => void runAll()}>
-          {running ? "Running…" : `▶ Run ${cases.length} eval${cases.length === 1 ? "" : "s"}`}
+          {running ? "Running…" : <><Play size={12} fill="currentColor" /> Run {cases.length} eval{cases.length === 1 ? "" : "s"}</>}
         </button>
       </div>
       {latest && (
@@ -147,7 +152,7 @@ export function EvalPanel({ workflowId, node, ensureSaved, onError }: Props) {
       {editing === "new" ? (
         <CaseForm onSave={save} onCancel={() => setEditing(null)} />
       ) : (
-        <button className="btn small" onClick={() => setEditing("new")}>+ Add test case</button>
+        <button className="btn small dashed" onClick={() => setEditing("new")}><Plus size={13} /> Add test case</button>
       )}
     </div>
   );

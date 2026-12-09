@@ -1,5 +1,6 @@
 "use client";
 
+import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { editorPassword, PASSWORD_REQUIRED_EVENT } from "@/lib/api";
 
@@ -32,7 +33,7 @@ export function AuthGate() {
           window.location.reload();
         }}
       >
-        <h2>Editor password</h2>
+        <div className="modal-title"><span className="modal-icon"><Lock size={18} /></span><h2>Editor password</h2></div>
         <p className="muted small">This deployment is password protected. Ask the owner for the password.</p>
         {retry && <p className="error small">That password was not accepted.</p>}
         <input type="password" autoFocus value={value} onChange={(e) => setValue(e.target.value)} aria-label="Editor password" />

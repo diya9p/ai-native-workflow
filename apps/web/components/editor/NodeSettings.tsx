@@ -3,7 +3,9 @@
 import type { Json, NodeSettings as Reliability } from "@anw/engine";
 import type { FieldSpec } from "@anw/engine/catalog";
 import { getNodeSpec, MAX_RETRIES, resolveNodeSettings } from "@anw/engine/catalog";
+import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { categoryClass, nodeIcon } from "@/lib/nodeVisuals";
 import { api, type IntegrationStatus } from "@/lib/api";
 import type { StepNode } from "@/lib/flow";
 
@@ -18,6 +20,7 @@ interface Props {
 export function NodeSettings({ node, workflowId, onChange, onDelete }: Props) {
   const spec = getNodeSpec(node.data.nodeType);
   if (!spec) return <p className="error">Unknown node type {node.data.nodeType}</p>;
+  const Icon = nodeIcon(node.data.nodeType);
   const setParam = (key: string, value: Json) => onChange({ params: { ...node.data.params, [key]: value } });
   const integrations = useIntegrationStatus();
   // A field with showIf appears only while the setting it depends on has one of the listed values.
@@ -29,11 +32,17 @@ export function NodeSettings({ node, workflowId, onChange, onDelete }: Props) {
 
   return (
     <div className="settings">
+      <div className={`settings-head ${categoryClass(spec.category)}`}>
+        <span className="node-icon"><Icon size={18} /></span>
+        <span>
+          <strong>{spec.label}</strong>
+          <span className="muted small">{spec.description}</span>
+        </span>
+      </div>
       <label className="field">
         <span>Name</span>
         <input value={node.data.name} onChange={(e) => onChange({ name: e.target.value })} />
       </label>
-      <p className="muted small">{spec.description}</p>
 
       {node.data.nodeType === "human.approval" && (
         <div className="callout small">When a run reaches this step it pauses. Approve or reject it in the Runs tab.</div>
@@ -57,7 +66,7 @@ export function NodeSettings({ node, workflowId, onChange, onDelete }: Props) {
         <ReliabilitySettings settings={node.data.settings} onChange={(settings) => onChange({ settings })} />
       )}
 
-      <button className="btn danger" onClick={onDelete}>Delete node</button>
+      <button className="btn danger" onClick={onDelete}><Trash2 size={14} /> Delete node</button>
     </div>
   );
 }
@@ -263,7 +272,7 @@ function KeyValueField({ label, value, onChange }: { label: React.ReactNode; val
           <button type="button" className="btn ghost" aria-label="Remove row" onClick={() => update(rows.filter((_, j) => j !== i))}>×</button>
         </div>
       ))}
-      <button type="button" className="btn ghost small" onClick={() => setRows([...rows, ["", ""]])}>+ Add field</button>
+      <button type="button" className="btn ghost small add-row" onClick={() => setRows([...rows, ["", ""]])}>+ Add field</button>
     </div>
   );
 }
