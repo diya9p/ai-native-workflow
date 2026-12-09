@@ -4,8 +4,12 @@ import type { Json } from "@anw/engine";
 import { getNodeSpec } from "@anw/engine/catalog";
 import type { Connection, Edge, NodeTypes } from "@xyflow/react";
 import { addEdge, Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from "@xyflow/react";
+import { ArrowLeft, FlaskConical, History, Loader, MousePointerClick, Play, Plug, Save, Settings2, Sparkles, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LogoMark } from "@/components/brand/Logo";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { useColorMode } from "@/lib/useColorMode";
 import type { GeneratedWorkflow, RunDetail, RunSummary, Workflow } from "@/lib/api";
 import { ApiError, api, FINISHED_STATUSES } from "@/lib/api";
 import type { StepNode as StepNodeType } from "@/lib/flow";
@@ -45,6 +49,22 @@ function EditorInner({ workflowId }: { workflowId: string }) {
   const [busy, setBusy] = useState(false);
   const [showGenerate, setShowGenerate] = useState(false);
   const [showMcp, setShowMcp] = useState(false);
+  const colorMode = useColorMode();
+
+  // "Describe with AI" on the home page opens the generate dialog straight away.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("generate") === "1") {
+      setShowGenerate(true);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
+
+  // Success messages fade after a few seconds; errors stay until the next message.
+  useEffect(() => {
+    if (message?.kind !== "ok") return;
+    const t = setTimeout(() => setMessage(null), 4000);
+    return () => clearTimeout(t);
+  }, [message]);
 
   // ---- load ---------------------------------------------------------------
   useEffect(() => {
@@ -265,34 +285,77 @@ function EditorInner({ workflowId }: { workflowId: string }) {
 
   const stepStatus = useMemo(() => new Map((selectedRun?.steps ?? []).map((s) => [s.nodeId, s])), [selectedRun]);
 
+  // Cmd/Ctrl+S saves.
+  const saveRef = useLatest(save);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void saveRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [saveRef]);
+
   if (!workflow) {
-    return <main className="center">{message ? <p className="error">{message.text}</p> : <p className="muted">Loading…</p>}</main>;
+    return (
+      <main className="center">
+        {message ? (
+          <div className="empty">
+            <div className="empty-icon bad"><TriangleAlert size={22} /></div>
+            <h3>Could not open this workflow</h3>
+            <p className="muted">{message.text}</p>
+            <Link href="/" className="btn"><ArrowLeft size={14} /> Back to workflows</Link>
+          </div>
+        ) : (
+          <div className="loading"><Loader size={18} className="spin" /> Loading workflow…</div>
+        )}
+      </main>
+    );
   }
 
   return (
     <div className="editor">
       <header className="toolbar">
-        <Link href="/" className="btn ghost">← Workflows</Link>
-        <input className="title-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Workflow name" />
-        <span className="muted small">v{workflow.version}{dirty ? " · unsaved changes" : ""}</span>
+        <Link href="/" className="toolbar-home" aria-label="All workflows" title="All workflows">
+          <LogoMark size={24} />
+        </Link>
+        <nav className="crumbs">
+          <Link href="/">Workflows</Link>
+          <span className="crumb-sep">/</span>
+          <input className="title-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Workflow name" />
+        </nav>
+        <span className={`version-chip ${dirty ? "dirty" : ""}`} title={dirty ? "Unsaved changes (Ctrl+S to save)" : "Saved"}>
+          v{workflow.version}
+          {dirty ? <><span className="chip-dot" /> Unsaved</> : null}
+        </span>
         <div className="spacer" />
-        {message && <span className={`toast ${message.kind}`}>{message.text}</span>}
-        <label className="switch" title="Active workflows receive webhooks and run on schedule">
+        {message && (
+          <span key={message.text} className={`toast ${message.kind}`} title={message.text}>
+            {message.text}
+          </span>
+        )}
+        <label className="toggle" title="Active workflows receive webhooks and run on schedule">
           <input type="checkbox" checked={workflow.active} onChange={toggleActive} />
+          <span className="toggle-track"><span className="toggle-thumb" /></span>
           <span>{workflow.active ? "Active" : "Inactive"}</span>
         </label>
-        <button className="btn" onClick={() => setShowMcp(true)} title="Let AI apps call this workflow as a tool">
-          {workflow.mcp?.enabled ? "🔌 MCP tool" : "🔌 MCP"}
+        <span className="toolbar-sep" />
+        <button className={`btn ${workflow.mcp?.enabled ? "accent-outline" : ""}`} onClick={() => setShowMcp(true)} title="Let AI apps call this workflow as a tool">
+          <Plug size={15} /> {workflow.mcp?.enabled ? "MCP tool" : "MCP"}
         </button>
-        <button className="btn" onClick={() => setShowGenerate(true)}>✨ Generate</button>
-        <button className="btn" onClick={save} disabled={busy || !dirty}>Save</button>
-        <button className="btn primary" onClick={run} disabled={busy}>▶ Run</button>
+        <button className="btn" onClick={() => setShowGenerate(true)}><Sparkles size={15} /> Generate</button>
+        <button className="btn" onClick={save} disabled={busy || !dirty} title="Save (Ctrl+S)"><Save size={15} /> Save</button>
+        <button className="btn primary" onClick={run} disabled={busy}><Play size={14} fill="currentColor" /> Run</button>
+        <span className="toolbar-sep" />
+        <ThemeToggle />
       </header>
 
       <div className="workspace">
         <Palette hasTrigger={hasTrigger} />
 
-        <div className="canvas" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
+        <div className={`canvas ${colorMode === "dark" ? "dark" : ""}`} onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }} onDrop={onDrop}>
           <RunStatusContext.Provider value={stepStatus}>
             <ReactFlow
               nodes={nodes}
@@ -308,14 +371,22 @@ function EditorInner({ workflowId }: { workflowId: string }) {
               defaultEdgeOptions={{ animated: false }}
               proOptions={{ hideAttribution: false }}
             >
-              <Background gap={20} />
-              <Controls />
-              <MiniMap pannable zoomable />
+              <Background gap={22} size={1.4} />
+              <Controls showInteractive={false} />
+              <MiniMap pannable zoomable nodeBorderRadius={8} />
             </ReactFlow>
           </RunStatusContext.Provider>
+          {nodes.length === 0 && (
+            <div className="canvas-empty">
+              <div className="empty-icon"><MousePointerClick size={22} /></div>
+              <h3>Start with a trigger</h3>
+              <p className="muted">Drag a trigger from the left onto the canvas, or let AI draft the whole flow.</p>
+              <button className="btn primary" onClick={() => setShowGenerate(true)}><Sparkles size={15} /> Generate with AI</button>
+            </div>
+          )}
           {issues.length > 0 && (
             <div className="issues">
-              <strong>Fix before running:</strong>
+              <strong><TriangleAlert size={14} /> Fix before running</strong>
               <ul>{issues.map((i) => <li key={i}>{i}</li>)}</ul>
             </div>
           )}
@@ -323,15 +394,21 @@ function EditorInner({ workflowId }: { workflowId: string }) {
 
         <aside className="side-panel">
           <nav className="tabs">
-            <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}>Node settings</button>
-            <button className={tab === "evals" ? "active" : ""} onClick={() => setTab("evals")}>Evals</button>
-            <button className={tab === "runs" ? "active" : ""} onClick={() => setTab("runs")}>Runs ({runs.length})</button>
+            <button className={tab === "settings" ? "active" : ""} onClick={() => setTab("settings")}><Settings2 size={14} /> Settings</button>
+            <button className={tab === "evals" ? "active" : ""} onClick={() => setTab("evals")}><FlaskConical size={14} /> Evals</button>
+            <button className={tab === "runs" ? "active" : ""} onClick={() => setTab("runs")}>
+              <History size={14} /> Runs {runs.length > 0 && <span className="count">{runs.length}</span>}
+            </button>
           </nav>
           {tab === "settings" &&
             (selectedNode ? (
               <NodeSettings key={selectedNode.id} node={selectedNode} workflowId={workflowId} onChange={updateSelected} onDelete={deleteSelected} />
             ) : (
-              <p className="muted small pad">Select a node to edit it, or drag one in from the left.</p>
+              <div className="panel-empty">
+                <div className="empty-icon"><Settings2 size={20} /></div>
+                <h3>No node selected</h3>
+                <p className="muted small">Click a node on the canvas to edit it, or drag a new one in from the left.</p>
+              </div>
             ))}
           {tab === "evals" && <EvalPanel workflowId={workflowId} node={selectedNode} ensureSaved={ensureSaved} onError={showError} />}
           {tab === "runs" && (
@@ -357,4 +434,11 @@ function EditorInner({ workflowId }: { workflowId: string }) {
       )}
     </div>
   );
+}
+
+/** A ref that always holds the latest value, for event listeners registered once. */
+function useLatest<T>(value: T) {
+  const ref = useRef(value);
+  ref.current = value;
+  return ref;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Sparkles } from "lucide-react";
 import { useState } from "react";
 import type { GeneratedWorkflow } from "@/lib/api";
 import { api, formatCost } from "@/lib/api";
@@ -40,7 +41,7 @@ export function GenerateDialog({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Generate workflow">
-        <h2>✨ Describe your workflow</h2>
+        <div className="modal-title"><span className="modal-icon"><Sparkles size={18} /></span><h2>Describe your workflow</h2></div>
         <p className="muted small">
           Say what should start it and what should happen. The AI drafts the graph, our validator checks it, and you review it
           before saving.{canvasHasWork ? " This replaces what is on the canvas (unsaved until you press Save)." : ""}
@@ -57,7 +58,7 @@ export function GenerateDialog({
         <div className="modal-actions">
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={busy || text.trim().length < 10} onClick={generate}>
-            {busy ? "Generating…" : "Generate"}
+            {busy ? "Generating…" : <><Sparkles size={14} /> Generate</>}
           </button>
         </div>
       </div>

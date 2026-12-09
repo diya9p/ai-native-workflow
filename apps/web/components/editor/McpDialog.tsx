@@ -1,5 +1,6 @@
 "use client";
 
+import { Plug } from "lucide-react";
 import { useState } from "react";
 import type { McpConfig, Workflow } from "@/lib/api";
 import { api } from "@/lib/api";
@@ -54,13 +55,14 @@ export function McpDialog({ workflow, onClose, onSaved }: { workflow: Workflow; 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="MCP export">
-        <h2>Use this workflow as an MCP tool</h2>
+        <div className="modal-title"><span className="modal-icon"><Plug size={18} /></span><h2>Use this workflow as an MCP tool</h2></div>
         <p className="muted small">
           AI apps that speak MCP (Claude, ChatGPT, IDE agents) can call this workflow as a tool. Each call is a normal run, with retries,
           approvals and a run log. Works with a Manual or Webhook trigger while the workflow is Active.
         </p>
-        <label className="switch">
+        <label className="toggle">
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          <span className="toggle-track"><span className="toggle-thumb" /></span>
           <span>Export as a tool</span>
         </label>
         <label className="field">

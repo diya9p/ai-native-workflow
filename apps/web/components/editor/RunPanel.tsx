@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, Hand, History, RotateCcw, Square } from "lucide-react";
 import { useState } from "react";
 import type { RunDetail, RunStep, RunSummary } from "@/lib/api";
 import { EVAL_NODE_TYPES } from "@anw/engine/evals-schema";
@@ -31,12 +32,18 @@ export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide
   return (
     <div className="runs">
       <ul className="run-list">
-        {runs.length === 0 && <li className="muted small">No runs yet. Press Run to test the workflow.</li>}
+        {runs.length === 0 && (
+          <li className="panel-empty">
+            <div className="empty-icon"><History size={20} /></div>
+            <h3>No runs yet</h3>
+            <p className="muted small">Press Run in the toolbar to test this workflow. Every step is logged here with its input and output.</p>
+          </li>
+        )}
         {runs.map((r) => (
           <li key={r.id}>
             <button className={`run-row ${selectedRun?.id === r.id ? "active" : ""}`} onClick={() => onSelectRun(r.id)}>
               <span className={`dot ${r.status}`} />
-              <span>{r.status}</span>
+              <span className="run-status">{r.status}</span>
               <span className="muted small">
                 {r.replayOf ? "replay" : r.triggerType} · v{r.workflowVersion}
                 {r.costUsd != null ? ` · ${formatCost(r.costUsd)}` : ""}
@@ -64,9 +71,9 @@ export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide
             </p>
           )}
           <div className="run-actions">
-            {!finished && <button className="btn small" onClick={() => void onCancel()}>■ Cancel run</button>}
+            {!finished && <button className="btn small" onClick={() => void onCancel()}><Square size={12} /> Cancel run</button>}
             {(selectedRun.status === "failed" || selectedRun.status === "cancelled") && (
-              <button className="btn small primary" onClick={() => void onReplay()}>↻ Retry from where it stopped</button>
+              <button className="btn small primary" onClick={() => void onReplay()}><RotateCcw size={13} /> Retry from where it stopped</button>
             )}
           </div>
           {selectedRun.costUsd != null && (
@@ -133,12 +140,12 @@ function StepLog({
             <div className="run-actions">
               {onReplay && (
                 <button className="btn small" onClick={onReplay} title="Start a new run that reuses every step before this one">
-                  ↻ Replay from here
+                  <RotateCcw size={12} /> Replay from here
                 </button>
               )}
               {onSaveAsEval && (
                 <button className="btn small" onClick={onSaveAsEval} title="Keep this input as a test case for this AI step">
-                  ✓ Save as eval case
+                  <Check size={12} /> Save as eval case
                 </button>
               )}
             </div>
@@ -173,14 +180,20 @@ function ApprovalCard({ step, onDecide }: { step: RunStep; onDecide: Props["onDe
   };
   return (
     <div className="approval">
-      <strong>✋ {request.title ?? step.nodeName}</strong>
+      <div className="approval-head">
+        <span className="node-icon cat-people"><Hand size={15} /></span>
+        <span>
+          <strong>{request.title ?? step.nodeName}</strong>
+          <span className="muted small">Waiting for your decision</span>
+        </span>
+      </div>
       {request.details != null && request.details !== "" && (
         <pre>{typeof request.details === "string" ? request.details : JSON.stringify(request.details, null, 2)}</pre>
       )}
       <input placeholder="Comment (optional)" value={comment} onChange={(e) => setComment(e.target.value)} />
       <div className="approval-actions">
-        <button className="btn primary" disabled={busy} onClick={() => decide("approve")}>Approve</button>
-        <button className="btn" disabled={busy} onClick={() => decide("reject")}>Reject</button>
+        <button className="btn success" disabled={busy} onClick={() => decide("approve")}><Check size={14} /> Approve</button>
+        <button className="btn danger-outline" disabled={busy} onClick={() => decide("reject")}>Reject</button>
       </div>
     </div>
   );
