@@ -15,6 +15,13 @@
       "when": 1796817111837,
       "tag": "0001_ai_usage_and_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796818170434,
+      "tag": "0002_reliability",
+      "breakpoints": true
     }
   ]
 }

@@ -21,6 +21,27 @@ export interface WorkflowNode {
   position: { x: number; y: number };
   /** Node settings. String values may contain {{ templates }}. */
   params: Record<string, Json>;
+  /** How the engine treats failures of this node (phase 3). Optional. */
+  settings?: NodeSettings;
+}
+
+/**
+ * Reliability settings that every action node shares, kept apart from
+ * `params` because they are about how the engine runs the node, not what
+ * the node does.
+ */
+export interface NodeSettings {
+  /** Extra attempts after the first failure. 0 = no retries. */
+  retries?: number;
+  /** Wait before the first retry. Later retries wait longer (backoffFactor). */
+  retryDelayMs?: number;
+  /** Each retry waits backoffFactor times longer than the one before. */
+  backoffFactor?: number;
+  /**
+   * "stop" (default): a failure fails the run.
+   * "branch": the run continues on this node's "error" output instead.
+   */
+  onError?: "stop" | "branch";
 }
 
 export interface WorkflowEdge {
@@ -45,6 +66,9 @@ export interface WorkflowDefinition {
  */
 export type StepStatus = "running" | "success" | "failed" | "skipped" | "waiting";
 
+/** Output handle a failed step takes when its node has onError: "branch". */
+export const ERROR_HANDLE = "error";
+
 /** The persisted outcome of one node in one run. */
 export interface StepRecord {
   nodeId: string;
@@ -59,10 +83,12 @@ export interface StepRecord {
   durationMs?: number;
   /** Tokens and estimated cost, for AI nodes. */
   usage?: LlmUsage;
+  /** How many times the node ran (1 + retries used). */
+  attempts?: number;
 }
 
 export interface RunResult {
-  status: "success" | "failed" | "waiting";
+  status: "success" | "failed" | "waiting" | "cancelled";
   /** Output of the last successful node in execution order. */
   output: Json;
   steps: StepRecord[];

@@ -7,7 +7,7 @@ import { addEdge, Background, Controls, MiniMap, ReactFlow, ReactFlowProvider, u
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { GeneratedWorkflow, RunDetail, RunSummary, Workflow } from "@/lib/api";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, FINISHED_STATUSES } from "@/lib/api";
 import type { StepNode as StepNodeType } from "@/lib/flow";
 import { newId, toDefinition, toFlow } from "@/lib/flow";
 import { describeGeneration, GenerateDialog } from "./GenerateDialog";
@@ -100,8 +100,13 @@ function EditorInner({ workflowId }: { workflowId: string }) {
     [screenToFlowPosition, setNodes],
   );
 
-  const updateSelected = (patch: { name?: string; params?: Record<string, Json> }) =>
+  const updateSelected = (patch: Partial<StepNodeType["data"]>) => {
     setNodes((ns) => ns.map((n) => (n.id === selectedId ? { ...n, data: { ...n.data, ...patch } } : n)));
+    // Turning "continue on error" off removes the error output, so drop edges that used it.
+    if (patch.settings && patch.settings.onError !== "branch") {
+      setEdges((es) => es.filter((e) => !(e.source === selectedId && e.sourceHandle === "error")));
+    }
+  };
 
   const deleteSelected = () => {
     setNodes((ns) => ns.filter((n) => n.id !== selectedId));
@@ -179,6 +184,27 @@ function EditorInner({ workflowId }: { workflowId: string }) {
     }
   }
 
+  async function cancelRun() {
+    if (!selectedRun) return;
+    try {
+      const res = await api.cancelRun(selectedRun.id);
+      setMessage({ kind: "ok", text: res.status === "cancelled" ? "Run cancelled" : "Cancelling: the worker stops at the current step" });
+      await selectRun(selectedRun.id);
+    } catch (e) {
+      showError(e);
+    }
+  }
+
+  async function replay(fromNodeId?: string) {
+    if (!selectedRun) return;
+    try {
+      const { runId } = await api.replayRun(selectedRun.id, fromNodeId);
+      await selectRun(runId);
+    } catch (e) {
+      showError(e);
+    }
+  }
+
   function applyGenerated(wf: GeneratedWorkflow) {
     const flow = toFlow(wf.definition);
     setNodes(flow.nodes);
@@ -191,13 +217,30 @@ function EditorInner({ workflowId }: { workflowId: string }) {
     setTimeout(() => fitView({ padding: "12%", maxZoom: 1, minZoom: 0.2 }), 200);
   }
 
-  // Poll while the selected run is still going. Stops while it waits for a person.
-  // (Phase 3 swaps polling for server-sent events.)
+  // Live updates for the selected run over server-sent events. Each event
+  // only says "something changed", so we re-read the run (debounced). A slow
+  // poll stays on as a safety net in case the stream drops events.
+  const liveRunId = selectedRun && !FINISHED_STATUSES.includes(selectedRun.status) ? selectedRun.id : null;
+  const [live, setLive] = useState(false);
   useEffect(() => {
-    if (!selectedRun || ["success", "failed", "waiting"].includes(selectedRun.status)) return;
-    const t = setTimeout(() => void selectRun(selectedRun.id), 600);
-    return () => clearTimeout(t);
-  }, [selectedRun, selectRun]);
+    if (!liveRunId) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void selectRun(liveRunId), 120);
+    };
+    const events = new EventSource(api.runEventsUrl(liveRunId));
+    events.onopen = () => setLive(true);
+    events.onmessage = refresh;
+    events.onerror = () => setLive(false); // EventSource reconnects by itself
+    const poll = setInterval(refresh, 5000);
+    return () => {
+      events.close();
+      clearInterval(poll);
+      clearTimeout(timer);
+      setLive(false);
+    };
+  }, [liveRunId, selectRun]);
 
   const stepStatus = useMemo(() => new Map((selectedRun?.steps ?? []).map((s) => [s.nodeId, s])), [selectedRun]);
 
@@ -272,6 +315,9 @@ function EditorInner({ workflowId }: { workflowId: string }) {
               onSelectRun={(id) => void selectRun(id)}
               onFocusNode={(id) => setNodes((ns) => ns.map((n) => ({ ...n, selected: n.id === id })))}
               onDecide={decide}
+              onCancel={cancelRun}
+              onReplay={replay}
+              live={live}
             />
           )}
         </aside>

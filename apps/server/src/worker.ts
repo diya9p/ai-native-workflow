@@ -1,10 +1,10 @@
-import type { Job } from "bullmq";
 import { Worker } from "bullmq";
 import { config } from "./config";
 import { db, pool } from "./db/client";
+import { closeEvents } from "./events";
 import { closeQueues, connection, RUNS_QUEUE, SCHEDULES_QUEUE } from "./queue";
-import type { RunJobData, ScheduleJobData } from "./queue";
-import { processRun } from "./run-processor";
+import type { ScheduleJobData } from "./queue";
+import { createRunWorker } from "./run-worker";
 import { getWorkflow, startRun } from "./runs";
 import { removeSchedule } from "./scheduler";
 
@@ -12,10 +12,7 @@ import { removeSchedule } from "./scheduler";
  * The worker process. It runs separately from the API so a slow or crashing
  * workflow never blocks HTTP requests, and so workers can be scaled on their own.
  */
-const runWorker = new Worker<RunJobData>(RUNS_QUEUE, (job: Job<RunJobData>) => processRun(db, job.data.runId), {
-  connection,
-  concurrency: config.workerConcurrency,
-});
+const { worker: runWorker, close: closeRunWorker } = createRunWorker(db, config.workerConcurrency);
 
 const scheduleWorker = new Worker<ScheduleJobData>(
   SCHEDULES_QUEUE,
@@ -41,8 +38,8 @@ console.log(`[worker] listening on ${RUNS_QUEUE} and ${SCHEDULES_QUEUE} (concurr
 
 async function shutdown(signal: string) {
   console.log(`[worker] ${signal} received: finishing active jobs, then exiting`);
-  await Promise.all([runWorker.close(), scheduleWorker.close()]);
-  await closeQueues();
+  await Promise.all([closeRunWorker(), scheduleWorker.close()]);
+  await Promise.all([closeQueues(), closeEvents()]);
   await pool.end();
   process.exit(0);
 }

@@ -22,3 +22,7 @@ pnpm-debug.log*
 coverage/
 .vscode/
 .idea/
+
+# local Redis snapshots and generated tool files
+dump.rdb
+apps/web/AGENTS.md

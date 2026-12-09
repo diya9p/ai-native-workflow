@@ -2,7 +2,14 @@ import { NodeExecutionError } from "../errors";
 import type { NodeExecutor } from "./types";
 import { toJson } from "./types";
 
-export const httpRequest: NodeExecutor = async ({ params, signal }) => {
+/** Status codes where the same request may work later: timeouts, rate limits, server errors. */
+export function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+export const httpRequest: NodeExecutor = async ({ params, signal, idempotencyKey }) => {
   const method = String(params.method ?? "GET");
   const url = String(params.url ?? "");
   const headers: Record<string, string> = { ...(params.headers as Record<string, string>) };
@@ -11,7 +18,18 @@ export const httpRequest: NodeExecutor = async ({ params, signal }) => {
   try {
     new URL(url);
   } catch {
-    throw new NodeExecutionError(`"${url}" is not a valid URL`);
+    throw new NodeExecutionError(`"${url}" is not a valid URL`, undefined, { retryable: false });
+  }
+
+  // Writes may run twice (retry, or resume after a worker crash). Sending the
+  // same Idempotency-Key both times lets APIs that support it (Stripe,
+  // Razorpay-style APIs and many others) apply the write only once.
+  if (
+    UNSAFE_METHODS.has(method) &&
+    params.sendIdempotencyKey !== false &&
+    !Object.keys(headers).some((h) => h.toLowerCase() === "idempotency-key")
+  ) {
+    headers["Idempotency-Key"] = idempotencyKey;
   }
 
   let body: string | undefined;
@@ -53,7 +71,9 @@ export const httpRequest: NodeExecutor = async ({ params, signal }) => {
   });
 
   if (!res.ok && params.failOnHttpError !== false) {
-    throw new NodeExecutionError(`HTTP ${res.status} from ${method} ${url}`, output);
+    throw new NodeExecutionError(`HTTP ${res.status} from ${method} ${url}`, output, {
+      retryable: isRetryableStatus(res.status),
+    });
   }
   return { output };
 };

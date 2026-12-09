@@ -148,3 +148,19 @@ details summary { cursor: pointer; font-size: 13px; margin-bottom: 4px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .examples { display: flex; flex-wrap: wrap; gap: 4px; }
 .examples .btn { border-color: var(--border); text-align: left; white-space: normal; }
+
+/* Phase 3: reliability */
+.reliability { border: 1px solid var(--border, #e5e7eb); border-radius: 6px; padding: 8px; display: grid; gap: 6px; margin: 0; }
+.reliability legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
+.field-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.field-row input { width: 100%; min-width: 0; }
+.handle-error { border-color: var(--bad); background: #fee2e2; }
+.react-flow__edge.edge-error .react-flow__edge-path { stroke: var(--bad); stroke-dasharray: 5 4; }
+.dot.cancelled { background: #9ca3af; }
+.pill.cancelled { background: #e5e7eb; color: #4b5563; }
+.step-node.status-running { border-color: var(--warn); box-shadow: 0 0 0 3px #fef3c7; }
+.step-log.reused { opacity: 0.7; }
+.run-actions { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.live { font-size: 11px; color: var(--ok); }
+.live::before { content: "●"; margin-right: 4px; animation: blink 1.2s infinite; }
+@keyframes blink { 50% { opacity: 0.2; } }

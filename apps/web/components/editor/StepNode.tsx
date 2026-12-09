@@ -1,6 +1,6 @@
 "use client";
 
-import { getNodeSpec } from "@anw/engine/catalog";
+import { getNodeSpec, nodeOutputs } from "@anw/engine/catalog";
 import type { NodeProps } from "@xyflow/react";
 import { Handle, Position } from "@xyflow/react";
 import { memo } from "react";
@@ -25,7 +25,8 @@ const ICONS: Record<string, string> = {
 function StepNodeView({ id, data, selected }: NodeProps<StepNodeType>) {
   const spec = getNodeSpec(data.nodeType);
   const step = useStepStatus(id);
-  const outputs = spec?.outputs ?? ["main"];
+  const outputs = spec ? nodeOutputs({ type: data.nodeType, settings: data.settings }) : ["main"];
+  const retries = data.settings?.retries ?? 0;
   const isTrigger = spec?.kind === "trigger";
 
   return (
@@ -35,10 +36,12 @@ function StepNodeView({ id, data, selected }: NodeProps<StepNodeType>) {
       <div className="step-text">
         <div className="step-name">{data.name}</div>
         {spec && spec.label !== data.name && <div className="step-type">{spec.label}</div>}
+        {retries > 0 && <div className="step-type" title="Retries on failure">↻ {retries} retr{retries === 1 ? "y" : "ies"}</div>}
       </div>
       {step && (
         <div className="step-badge" title={step.error ?? step.status}>
           {step.status === "success" ? "✓" : step.status === "failed" ? "✕" : step.status === "skipped" ? "–" : step.status === "waiting" ? "waiting" : "…"}
+          {(step.attempts ?? 1) > 1 ? <span> ×{step.attempts}</span> : null}
           {step.durationMs != null && step.status !== "skipped" && step.status !== "waiting" ? <span> {step.durationMs}ms</span> : null}
           {step.usage?.costUsd != null ? <span> · {formatCost(step.usage.costUsd)}</span> : null}
         </div>
@@ -55,7 +58,7 @@ function StepNodeView({ id, data, selected }: NodeProps<StepNodeType>) {
           type="source"
           position={Position.Right}
           style={{ top: `${((i + 1) / (outputs.length + 1)) * 100}%` }}
-          className={outputs.length > 1 ? `handle-${handle}` : undefined}
+          className={outputs.length > 1 || handle === "error" ? `handle-${handle}` : undefined}
         />
       ))}
     </div>

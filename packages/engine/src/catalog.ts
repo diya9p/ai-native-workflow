@@ -110,6 +110,13 @@ const httpRequest = {
     { key: "body", label: "Body (JSON or text)", type: "json" },
     { key: "timeoutMs", label: "Timeout (ms)", type: "number" },
     { key: "failOnHttpError", label: "Fail on 4xx/5xx", type: "select", options: ["true", "false"] },
+    {
+      key: "sendIdempotencyKey",
+      label: "Send Idempotency-Key",
+      type: "select",
+      options: ["true", "false"],
+      help: "POST/PUT/PATCH/DELETE send the same key on every retry, so the API can ignore duplicates.",
+    },
   ],
   params: z.object({
     method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
@@ -118,8 +125,16 @@ const httpRequest = {
     body: z.unknown().optional(),
     timeoutMs: z.coerce.number().int().positive().max(120_000).default(15_000),
     failOnHttpError: z.union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")]).default(true),
+    sendIdempotencyKey: z.union([z.boolean(), z.enum(["true", "false"]).transform((v) => v === "true")]).default(true),
   }),
-  defaults: { method: "GET", url: "https://httpbin.org/json", headers: {}, timeoutMs: 15000, failOnHttpError: "true" },
+  defaults: {
+    method: "GET",
+    url: "https://httpbin.org/json",
+    headers: {},
+    timeoutMs: 15000,
+    failOnHttpError: "true",
+    sendIdempotencyKey: "true",
+  },
 } satisfies NodeSpec;
 
 const transform = {
@@ -314,4 +329,39 @@ export function getNodeSpec(type: string): NodeSpec | undefined {
 
 export function isTriggerType(type: string): boolean {
   return byType.get(type)?.kind === "trigger";
+}
+
+/**
+ * Reliability settings shared by every action node (see NodeSettings).
+ * Limits keep one step from holding a worker for too long: at most 10
+ * retries, and no single wait above 5 minutes.
+ */
+export const MAX_RETRIES = 10;
+export const MAX_RETRY_DELAY_MS = 5 * 60_000;
+
+export const nodeSettingsSchema = z
+  .object({
+    retries: z.coerce.number().int().min(0).max(MAX_RETRIES).default(0),
+    retryDelayMs: z.coerce.number().int().min(0).max(MAX_RETRY_DELAY_MS).default(1000),
+    backoffFactor: z.coerce.number().min(1).max(10).default(2),
+    onError: z.enum(["stop", "branch"]).default("stop"),
+  })
+  .strict();
+
+export type ResolvedNodeSettings = z.infer<typeof nodeSettingsSchema>;
+
+/** Settings with defaults filled in. Invalid settings fall back to defaults (validation reports them). */
+export function resolveNodeSettings(settings: unknown): ResolvedNodeSettings {
+  const parsed = nodeSettingsSchema.safeParse(settings ?? {});
+  return parsed.success ? parsed.data : nodeSettingsSchema.parse({});
+}
+
+/** The output handles a node has: its type's outputs, plus "error" when it branches on failure. */
+export function nodeOutputs(node: { type: string; settings?: unknown }): string[] {
+  const spec = byType.get(node.type);
+  if (!spec) return [];
+  if (spec.kind === "action" && resolveNodeSettings(node.settings).onError === "branch") {
+    return [...spec.outputs, "error"];
+  }
+  return spec.outputs;
 }

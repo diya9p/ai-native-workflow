@@ -143,6 +143,8 @@ export async function workflowRoutes(app: FastifyInstance, { db }: { db: Db }) {
         attempts: runs.attempts,
         costUsd: runs.costUsd,
         llmTokens: runs.llmTokens,
+        replayOf: runs.replayOf,
+        replayFromNodeId: runs.replayFromNodeId,
         createdAt: runs.createdAt,
         startedAt: runs.startedAt,
         finishedAt: runs.finishedAt,

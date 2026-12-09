@@ -61,7 +61,7 @@ export async function webhookRoutes(app: FastifyInstance, { db }: { db: Db }) {
     }
     const [done] = await db.select().from(runs).where(eq(runs.id, run.id));
     if (done?.status === "success") return reply.code(200).send(done.output);
-    if (done?.status === "failed") return reply.code(500).send({ runId: run.id, error: done.error });
+    if (done?.status === "failed" || done?.status === "cancelled") return reply.code(500).send({ runId: run.id, error: done.error });
     // Still running, or paused on a human approval.
     return reply.code(202).send({ runId: run.id, status: done?.status ?? "queued" });
   });

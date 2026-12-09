@@ -14,6 +14,12 @@ export interface NodeExecutionContext {
   signal: AbortSignal;
   /** Outside services, injected by whoever runs the engine (worker or tests). */
   services: NodeServices;
+  /**
+   * `${runId}:${nodeId}`. Stays the same across retries and resumes of this
+   * step, so nodes that call outside APIs can pass it along and let the API
+   * drop duplicates (at-least-once execution becomes effectively-once).
+   */
+  idempotencyKey: string;
 }
 
 export interface NodeServices {

@@ -12,6 +12,8 @@ import { config } from "./config";
 export const RUNS_QUEUE = "workflow-runs";
 export const SCHEDULES_QUEUE = "workflow-schedules";
 
+export const RUN_JOB_ATTEMPTS = 3;
+
 export interface RunJobData {
   runId: string;
 }
@@ -30,8 +32,11 @@ export function getRunsQueue(): Queue<RunJobData> {
   runsQueue ??= new Queue<RunJobData>(RUNS_QUEUE, {
     connection,
     defaultJobOptions: {
-      // Phase 1: one attempt. Phase 3 adds retries with backoff per node.
-      attempts: 1,
+      // Job-level retries are for infrastructure failures only (database
+      // blip, worker crash). Node failures are retried inside the engine per
+      // node settings and never reach here. Each attempt resumes the run.
+      attempts: RUN_JOB_ATTEMPTS,
+      backoff: { type: "exponential", delay: 2000 },
       removeOnComplete: { age: 24 * 3600, count: 1000 },
       removeOnFail: { age: 7 * 24 * 3600 },
     },

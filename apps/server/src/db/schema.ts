@@ -2,7 +2,7 @@ import type { Json, LlmUsage, StepStatus, WorkflowDefinition } from "@anw/engine
 import { sql } from "drizzle-orm";
 import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
-export const runStatus = pgEnum("run_status", ["queued", "running", "success", "failed", "waiting"]);
+export const runStatus = pgEnum("run_status", ["queued", "running", "success", "failed", "waiting", "cancelled"]);
 export const stepStatus = pgEnum("step_status", ["running", "success", "failed", "skipped", "waiting"]);
 
 /** A saved workflow. `definition` is the whole graph as JSON. */
@@ -43,6 +43,15 @@ export const runs = pgTable(
     /** Sum of estimated LLM cost over all steps (null when no AI node ran). */
     costUsd: doublePrecision("cost_usd"),
     llmTokens: integer("llm_tokens"),
+    /** Replays: the run this one was copied from, and the node it re-ran from. */
+    replayOf: uuid("replay_of"),
+    replayFromNodeId: text("replay_from_node_id"),
+    /**
+     * Set by the cancel API. The worker running the run is also told over
+     * Redis pub/sub; this column covers the case where no worker hears it
+     * (crashed, or the run is between attempts).
+     */
+    cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
@@ -77,6 +86,10 @@ export const runSteps = pgTable(
     durationMs: integer("duration_ms"),
     /** Tokens and estimated cost for AI steps. */
     usage: jsonb("usage").$type<LlmUsage>(),
+    /** 1 + retries used. */
+    attempts: integer("attempts").notNull().default(1),
+    /** Copied unchanged from the run being replayed, not executed in this run. */
+    reused: boolean("reused").notNull().default(false),
   },
   (t) => [uniqueIndex("run_steps_run_node_uq").on(t.runId, t.nodeId)],
 );
