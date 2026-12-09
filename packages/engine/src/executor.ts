@@ -258,21 +258,14 @@ export async function executeWorkflow(def: WorkflowDefinition, options: ExecuteO
   async function attemptNode(node: WorkflowNode, input: Json) {
     const spec = getNodeSpec(node.type)!;
     const scope = { input, trigger: spec.kind === "trigger" ? input : triggerOutput, nodes: outputsByName };
-    // Fill in {{ templates }}, except settings the node resolves itself later.
-    const deferred = new Set(spec.deferTemplates ?? []);
-    const resolved = Object.fromEntries(
-      Object.entries(node.params).map(([k, v]) => [k, deferred.has(k) ? v : resolveTemplates(v, scope)]),
-    );
-    const parsed = spec.params.safeParse(resolved);
-    if (!parsed.success) {
-      const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "params"}: ${i.message}`).join("; ");
-      // Same settings will fail the same way next time: do not retry.
-      throw new NodeExecutionError(`Invalid settings after templates were filled in: ${msg}`, undefined, { retryable: false });
-    }
-    const executor = executors[node.type];
-    if (!executor) throw new NodeExecutionError(`No executor for node type "${node.type}"`, undefined, { retryable: false });
-    const idempotencyKey = `${options.runId ?? "local"}:${node.id}`;
-    return executor({ node, params: parsed.data, input, scope, signal, services, idempotencyKey });
+    return executeNode(node, {
+      input,
+      scope,
+      signal,
+      services,
+      executors,
+      idempotencyKey: `${options.runId ?? "local"}:${node.id}`,
+    });
   }
 
   function abortMessage(): string {
@@ -286,4 +279,47 @@ export async function executeWorkflow(def: WorkflowDefinition, options: ExecuteO
   function finish(status: RunResult["status"], error?: string): RunResult {
     return { status, output: lastOutput, steps: [...steps.values()], error };
   }
+}
+
+/**
+ * Runs one node once, outside of a workflow run: fill in templates from
+ * `scope`, check the settings against the node's schema, call the executor.
+ * The executor loop uses it for every attempt, and evals use it to run a
+ * single AI step against test cases.
+ */
+export async function executeNode(
+  node: WorkflowNode,
+  ctx: {
+    input: Json;
+    scope: { input: Json; trigger: Json; nodes: Record<string, Json> };
+    signal: AbortSignal;
+    services: NodeServices;
+    idempotencyKey: string;
+    executors?: Record<string, NodeExecutor>;
+  },
+) {
+  const spec = getNodeSpec(node.type);
+  if (!spec) throw new NodeExecutionError(`Unknown node type "${node.type}"`, undefined, { retryable: false });
+  // Fill in {{ templates }}, except settings the node resolves itself later.
+  const deferred = new Set(spec.deferTemplates ?? []);
+  const resolved = Object.fromEntries(
+    Object.entries(node.params).map(([k, v]) => [k, deferred.has(k) ? v : resolveTemplates(v, ctx.scope)]),
+  );
+  const parsed = spec.params.safeParse(resolved);
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "params"}: ${i.message}`).join("; ");
+    // Same settings will fail the same way next time: do not retry.
+    throw new NodeExecutionError(`Invalid settings after templates were filled in: ${msg}`, undefined, { retryable: false });
+  }
+  const executor = (ctx.executors ?? EXECUTORS)[node.type];
+  if (!executor) throw new NodeExecutionError(`No executor for node type "${node.type}"`, undefined, { retryable: false });
+  return executor({
+    node,
+    params: parsed.data,
+    input: ctx.input,
+    scope: ctx.scope,
+    signal: ctx.signal,
+    services: ctx.services,
+    idempotencyKey: ctx.idempotencyKey,
+  });
 }

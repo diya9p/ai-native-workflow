@@ -1,3 +1,4 @@
+import type { LlmClient } from "@anw/engine";
 import type { Job } from "bullmq";
 import { Worker } from "bullmq";
 import type { Db } from "./db/client";
@@ -14,7 +15,7 @@ import { processRun } from "./run-processor";
  * arrives on the run-cancel channel and aborts the matching controller; the
  * engine notices at the next step (or right away while it waits to retry).
  */
-export function createRunWorker(db: Db, concurrency: number) {
+export function createRunWorker(db: Db, concurrency: number, options: { llm?: LlmClient } = {}) {
   const active = new Map<string, AbortController>();
   const cancelSubscriber = subscribeToCancels((runId) => active.get(runId)?.abort());
 
@@ -29,6 +30,7 @@ export function createRunWorker(db: Db, concurrency: number) {
         return await processRun(db, runId, {
           signal: controller.signal,
           finalAttempt: job.attemptsMade + 1 >= attempts,
+          llm: options.llm,
         });
       } finally {
         active.delete(runId);

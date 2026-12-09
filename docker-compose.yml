@@ -15,6 +15,9 @@ x-server-env: &server-env
   # LLM keys for AI nodes. Leave empty to run without AI; set them in .env, never in git.
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  # MCP export: set a token before exposing /mcp beyond your machine.
+  MCP_TOKEN: ${MCP_TOKEN:-}
+  MCP_TOOL_TIMEOUT_MS: ${MCP_TOOL_TIMEOUT_MS:-60000}
 
 services:
   postgres:

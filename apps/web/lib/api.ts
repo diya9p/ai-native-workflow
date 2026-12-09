@@ -1,5 +1,5 @@
 // Type-only import: nothing from the engine's runtime (e.g. node:vm) reaches the browser.
-import type { Json, LlmUsage, ModelInfo, StepStatus, WorkflowDefinition } from "@anw/engine";
+import type { EvalCaseResult, EvalCheck, Json, LlmUsage, ModelInfo, StepStatus, WorkflowDefinition, WorkflowNode } from "@anw/engine";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -12,10 +12,48 @@ export interface WorkflowSummary {
   updatedAt: string;
 }
 
+export interface McpConfig {
+  enabled: boolean;
+  toolName: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
 export interface Workflow extends WorkflowSummary {
   definition: WorkflowDefinition;
   issues: string[];
+  mcp: McpConfig | null;
 }
+
+export interface EvalCase {
+  id: string;
+  nodeId: string;
+  name: string;
+  input: Json | null;
+  trigger: Json | null;
+  nodes: Record<string, Json> | null;
+  checks: EvalCheck[];
+  sourceRunId: string | null;
+  createdAt: string;
+}
+
+export interface EvalRunSummary {
+  id: string;
+  passed: number;
+  total: number;
+  costUsd: number;
+  judgeCostUsd: number;
+  durationMs: number;
+  workflowVersion: number;
+  node: WorkflowNode;
+  createdAt: string;
+}
+
+export interface EvalRun extends EvalRunSummary {
+  results: Array<EvalCaseResult & { caseId: string }>;
+}
+
+export type NewEvalCase = Pick<EvalCase, "name" | "checks"> & { input: Json | null; trigger?: Json; nodes?: Record<string, Json> };
 
 export type RunStatus = "queued" | "running" | "success" | "failed" | "waiting" | "cancelled";
 
@@ -114,6 +152,21 @@ export const api = {
   replayRun: (runId: string, fromNodeId?: string) =>
     request<{ runId: string }>(`/api/runs/${runId}/replay`, { method: "POST", body: JSON.stringify(fromNodeId ? { fromNodeId } : {}) }),
   runEventsUrl: (runId: string) => `${API_URL}/api/runs/${runId}/events`,
+  listEvals: (workflowId: string, nodeId: string) =>
+    request<{ cases: EvalCase[]; runs: EvalRunSummary[] }>(`/api/workflows/${workflowId}/evals?nodeId=${encodeURIComponent(nodeId)}`),
+  addEval: (workflowId: string, nodeId: string, c: NewEvalCase) =>
+    request<EvalCase>(`/api/workflows/${workflowId}/evals`, { method: "POST", body: JSON.stringify({ nodeId, ...c }) }),
+  updateEval: (id: string, c: NewEvalCase) => request<EvalCase>(`/api/evals/${id}`, { method: "PUT", body: JSON.stringify(c) }),
+  deleteEval: (id: string) => request<void>(`/api/evals/${id}`, { method: "DELETE" }),
+  evalFromStep: (workflowId: string, runId: string, nodeId: string) =>
+    request<EvalCase>(`/api/workflows/${workflowId}/evals/from-step`, { method: "POST", body: JSON.stringify({ runId, nodeId }) }),
+  runEvals: (workflowId: string, nodeId: string) =>
+    request<EvalRun>(`/api/workflows/${workflowId}/evals/run`, { method: "POST", body: JSON.stringify({ nodeId }) }),
+  getEvalRun: (id: string) => request<EvalRun>(`/api/eval-runs/${id}`),
+  saveMcp: (workflowId: string, config: McpConfig) =>
+    request<{ mcp: McpConfig; exported: boolean }>(`/api/workflows/${workflowId}/mcp`, { method: "PUT", body: JSON.stringify(config) }),
+  mcpSummary: () => request<{ endpoint: string; tokenRequired: boolean; tools: { workflowId: string; toolName: string }[] }>("/api/mcp"),
+  mcpUrl: () => `${API_URL}/mcp`,
   generateWorkflow: (description: string) =>
     request<GeneratedWorkflow>("/api/ai/generate-workflow", { method: "POST", body: JSON.stringify({ description }) }),
   providers: () => request<{ providers: Record<string, boolean>; models: ModelInfo[] }>("/api/ai/providers"),

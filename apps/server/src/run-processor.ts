@@ -1,4 +1,4 @@
-import type { StepRecord } from "@anw/engine";
+import type { LlmClient, StepRecord } from "@anw/engine";
 import { createLlmClient, executeWorkflow, isSettledStep, topologicalOrder } from "@anw/engine";
 import { eq, sql } from "drizzle-orm";
 import { config } from "./config";
@@ -7,7 +7,7 @@ import type { RunStepRow } from "./db/schema";
 import { runSteps, runs } from "./db/schema";
 import { publishRunEvent } from "./events";
 
-const llm = createLlmClient({ anthropicApiKey: config.anthropicApiKey, openaiApiKey: config.openaiApiKey });
+const defaultLlm = createLlmClient({ anthropicApiKey: config.anthropicApiKey, openaiApiKey: config.openaiApiKey });
 
 function toStepRecord(row: RunStepRow): StepRecord {
   return {
@@ -34,6 +34,8 @@ export interface ProcessOptions {
    * next attempt resumes it, instead of failing it.
    */
   finalAttempt?: boolean;
+  /** Replaced in tests; defaults to a client built from the API keys in the environment. */
+  llm?: LlmClient;
 }
 
 /**
@@ -112,7 +114,7 @@ export async function processRun(db: Db, runId: string, options: ProcessOptions 
       hooks: { onStepStart: saveStep, onStepFinish: saveStep },
       // Cancel wins over timeout when both fire, so it goes first.
       signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
-      services: { llm },
+      services: { llm: options.llm ?? defaultLlm },
     });
     // Roll up AI spend across every step, including ones from earlier attempts.
     const usages = result.steps.flatMap((s) => (s.usage ? [s.usage] : []));

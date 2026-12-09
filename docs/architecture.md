@@ -190,12 +190,40 @@ Why SSE over WebSockets: updates only go server to browser, SSE is plain HTTP (w
 
 `run_status` gains `cancelled`; `runs` gains `replay_of`, `replay_from_node_id`, `cancel_requested_at`; `run_steps` gains `attempts` and `reused`.
 
+## 10. Evals and MCP export
+
+### Evals for AI steps (`packages/engine/src/evals/`, `routes/evals.ts`)
+
+A prompt or model change can quietly make an AI step worse. Evals make that visible: each AI step has test cases, and running them gives a pass rate and a cost.
+
+- **A case** is an input (plus optional `trigger` and earlier `nodes` outputs, for prompts that use those templates) and a list of **checks**: `contains`, `notContains`, `regex`, `equals` (a field of JSON output, e.g. `items[0].sku`), `maxCostUsd`, `maxLatencyMs`, and `judge` (LLM-as-judge with a rubric in plain English). The schemas are zod in `evals/schema.ts`, shared with the editor.
+- **Running** uses `executeNode`, the same function the executor calls for every attempt (templates, schema check, node executor). So an eval tests exactly what a run would do, without a run around it. A step that throws becomes a failed case, not a crash.
+- **String checks first, judge when needed.** String checks are free, fast and deterministic. The judge costs a model call, so its cost is reported separately from the step's cost. It defaults to the step's own model, so it works with whichever API key is set.
+- **Cases from production.** "Save as eval case" on a run step copies that step's input, the run's trigger payload and earlier outputs, and starts with checks from the real output (equal fields for JSON, a judge comparing meaning for text). Real traffic is the best test set.
+- **History.** `eval_runs` stores each run with a snapshot of the step (model, prompt), the workflow version and per-case results, so you can see which change moved the pass rate.
+- Suites run inside the API request, 3 cases at a time, capped at 50 cases per step. A bigger suite would move to the worker queue like workflow runs.
+
+### MCP export (`src/mcp.ts`, `routes/mcp.ts`)
+
+MCP (Model Context Protocol) is the standard way AI apps discover and call tools. `POST /mcp` speaks it over Streamable HTTP using the official `@modelcontextprotocol/sdk`.
+
+- **Which workflows are tools:** active, MCP enabled, with a Manual or Webhook trigger. Each has a `toolName` (unique among exported workflows, checked on save), a description written for the calling model, and a JSON Schema for the arguments, stored in `workflows.mcp`.
+- **Stateless:** a fresh MCP server per request, using the low-level `Server` with `tools/list` and `tools/call` handlers, because the tools are dynamic (read from Postgres each time) and their schemas are user-written JSON Schema rather than zod. No sessions, so any API instance can answer any request.
+- **A call is a normal run** (`triggerType: "mcp"`) through `startRun` and the queue, so it gets retries, approvals, cost tracking and the run log for free. The handler waits up to `MCP_TOOL_TIMEOUT_MS` (like a sync webhook) and returns the output as JSON text. Failed runs return `isError: true` with the reason, and a run paused on an approval returns its run id.
+- **Arguments** get a light check (required keys, top-level types) so the calling model gets a useful error. Nodes validate the rest.
+- **Auth:** with `MCP_TOKEN` set, requests need `Authorization: Bearer <token>`, compared in constant time.
+
+### Schema changes (`drizzle/0003_evals_and_mcp.sql`)
+
+New tables `eval_cases` and `eval_runs`; `workflows.mcp` (jsonb).
+
 ## Known limits (deliberate)
 
 - Retry waits hold a worker slot (capped at 5 minutes per wait). Very long backoffs would be better as delayed jobs.
 - After a hard worker crash, the run resumes once BullMQ's job lock expires (about 30 to 60 seconds with default settings).
 - Idempotency keys only help if the receiving API supports them; otherwise a step that was in flight during a crash may run twice.
 - A run waits at the first approval it reaches; other branches continue only after the decision.
-- Per-node evals and export as MCP tools are not built yet.
+- Eval suites run in the API request (max 50 cases per step).
+- MCP tool calls that outlast `MCP_TOOL_TIMEOUT_MS` return the run id instead of the result; MCP progress notifications are not sent yet.
 - The Code node is synchronous with a 1 second limit, using `node:vm`, which is not a hard sandbox.
 - No authentication or multi-tenancy.

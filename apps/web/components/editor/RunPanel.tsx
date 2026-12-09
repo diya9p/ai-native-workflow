@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { RunDetail, RunStep, RunSummary } from "@/lib/api";
+import { EVAL_NODE_TYPES } from "@anw/engine/evals-schema";
 import { FINISHED_STATUSES, formatCost } from "@/lib/api";
 
 interface Props {
@@ -13,6 +14,8 @@ interface Props {
   onCancel: () => Promise<void>;
   /** Replay as a new run from this node, or (no node) retry from where the run stopped. */
   onReplay: (fromNodeId?: string) => Promise<void>;
+  /** Turn this run's step into an eval case (AI steps only). */
+  onSaveAsEval: (runId: string, nodeId: string) => Promise<void>;
   /** True while live updates stream in for the selected run. */
   live: boolean;
 }
@@ -22,7 +25,7 @@ const duration = (r: { startedAt: string | null; finishedAt: string | null }) =>
   r.startedAt && r.finishedAt ? `${new Date(r.finishedAt).getTime() - new Date(r.startedAt).getTime()} ms` : "";
 
 /** Run history plus the step-by-step log of the selected run. */
-export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide, onCancel, onReplay, live }: Props) {
+export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide, onCancel, onReplay, onSaveAsEval, live }: Props) {
   const finished = selectedRun ? FINISHED_STATUSES.includes(selectedRun.status) : false;
   const stepName = (nodeId: string | null) => selectedRun?.steps.find((s) => s.nodeId === nodeId)?.nodeName ?? nodeId;
   return (
@@ -78,7 +81,13 @@ export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide
             ))}
           {selectedRun.error && <p className="error small">{selectedRun.error}</p>}
           {selectedRun.steps.map((s) => (
-            <StepLog key={s.id} step={s} onFocus={() => onFocusNode(s.nodeId)} onReplay={finished ? () => void onReplay(s.nodeId) : undefined} />
+            <StepLog
+              key={s.id}
+              step={s}
+              onFocus={() => onFocusNode(s.nodeId)}
+              onReplay={finished ? () => void onReplay(s.nodeId) : undefined}
+              onSaveAsEval={EVAL_NODE_TYPES.includes(s.nodeType) && s.status === "success" ? () => void onSaveAsEval(selectedRun.id, s.nodeId) : undefined}
+            />
           ))}
           {selectedRun.status === "success" && (
             <details>
@@ -92,7 +101,17 @@ export function RunPanel({ runs, selectedRun, onSelectRun, onFocusNode, onDecide
   );
 }
 
-function StepLog({ step, onFocus, onReplay }: { step: RunDetail["steps"][number]; onFocus: () => void; onReplay?: () => void }) {
+function StepLog({
+  step,
+  onFocus,
+  onReplay,
+  onSaveAsEval,
+}: {
+  step: RunDetail["steps"][number];
+  onFocus: () => void;
+  onReplay?: () => void;
+  onSaveAsEval?: () => void;
+}) {
   const [open, setOpen] = useState(step.status === "failed");
   return (
     <div className={`step-log ${step.status} ${step.reused ? "reused" : ""}`}>
@@ -110,10 +129,19 @@ function StepLog({ step, onFocus, onReplay }: { step: RunDetail["steps"][number]
       {open && step.status !== "skipped" && (
         <div className="step-log-body">
           {step.error && <p className={`small ${step.status === "running" ? "muted" : "error"}`}>{step.error}</p>}
-          {onReplay && (
-            <button className="btn small" onClick={onReplay} title="Start a new run that reuses every step before this one">
-              ↻ Replay from here
-            </button>
+          {(onReplay || onSaveAsEval) && (
+            <div className="run-actions">
+              {onReplay && (
+                <button className="btn small" onClick={onReplay} title="Start a new run that reuses every step before this one">
+                  ↻ Replay from here
+                </button>
+              )}
+              {onSaveAsEval && (
+                <button className="btn small" onClick={onSaveAsEval} title="Keep this input as a test case for this AI step">
+                  ✓ Save as eval case
+                </button>
+              )}
+            </div>
           )}
           {step.usage && (
             <p className="muted small">

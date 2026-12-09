@@ -1,9 +1,20 @@
-import type { Json, LlmUsage, StepStatus, WorkflowDefinition } from "@anw/engine";
+import type { EvalCaseResult, EvalCheck, Json, LlmUsage, StepStatus, WorkflowDefinition, WorkflowNode } from "@anw/engine";
 import { sql } from "drizzle-orm";
 import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 export const runStatus = pgEnum("run_status", ["queued", "running", "success", "failed", "waiting", "cancelled"]);
 export const stepStatus = pgEnum("step_status", ["running", "success", "failed", "skipped", "waiting"]);
+
+/** Settings for exporting a workflow as an MCP tool. See src/mcp.ts. */
+export interface McpToolConfig {
+  enabled: boolean;
+  /** Tool name shown to AI clients: lowercase letters, digits, _ and -. */
+  toolName: string;
+  /** What the tool does, written for the model that will decide to call it. */
+  description: string;
+  /** JSON Schema (type: "object") for the tool's arguments; they become the trigger payload. */
+  inputSchema: Record<string, unknown>;
+}
 
 /** A saved workflow. `definition` is the whole graph as JSON. */
 export const workflows = pgTable("workflows", {
@@ -15,6 +26,8 @@ export const workflows = pgTable("workflows", {
   active: boolean("active").notNull().default(false),
   /** Bumped on every save. Each run records the version it ran. */
   version: integer("version").notNull().default(1),
+  /** How this workflow appears as a tool on the MCP endpoint (null = not exported). */
+  mcp: jsonb("mcp").$type<McpToolConfig>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -94,7 +107,59 @@ export const runSteps = pgTable(
   (t) => [uniqueIndex("run_steps_run_node_uq").on(t.runId, t.nodeId)],
 );
 
+/**
+ * Test cases for one AI step (phase 2 leftovers: evals). A case is an input
+ * plus checks the step's output must pass. Cases can be written by hand or
+ * captured from a real run step (sourceRunId).
+ */
+export const evalCases = pgTable(
+  "eval_cases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    name: text("name").notNull(),
+    input: jsonb("input").$type<Json>(),
+    trigger: jsonb("trigger").$type<Json>(),
+    nodes: jsonb("nodes").$type<Record<string, Json>>(),
+    checks: jsonb("checks").$type<EvalCheck[]>().notNull(),
+    sourceRunId: uuid("source_run_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("eval_cases_workflow_node_idx").on(t.workflowId, t.nodeId)],
+);
+
+/**
+ * One run of every case for a step. `node` is a snapshot of the step's
+ * settings (model, prompt) at that moment, so the history shows which prompt
+ * or model change moved the pass rate.
+ */
+export const evalRuns = pgTable(
+  "eval_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    workflowVersion: integer("workflow_version").notNull(),
+    node: jsonb("node").$type<WorkflowNode>().notNull(),
+    passed: integer("passed").notNull(),
+    total: integer("total").notNull(),
+    costUsd: doublePrecision("cost_usd").notNull().default(0),
+    judgeCostUsd: doublePrecision("judge_cost_usd").notNull().default(0),
+    durationMs: integer("duration_ms").notNull(),
+    results: jsonb("results").$type<Array<EvalCaseResult & { caseId: string }>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("eval_runs_workflow_node_idx").on(t.workflowId, t.nodeId, t.createdAt)],
+);
+
 export type WorkflowRow = typeof workflows.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type RunStepRow = typeof runSteps.$inferSelect;
+export type EvalCaseRow = typeof evalCases.$inferSelect;
 export type { StepStatus };
