@@ -543,3 +543,127 @@ details summary { cursor: pointer; font-size: 13px; font-weight: 500; margin-bot
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ============================================================
+   Motion
+   Entrances, ambient loops and hover effects. All of it is
+   switched off by the prefers-reduced-motion rule above.
+   ============================================================ */
+
+/* Staggered entrance: delay comes from an inline animation-delay */
+.enter { display: inline-block; animation: rise 0.7s var(--ease) both; }
+.hero-copy { animation: none; }
+.hero h1 .enter { display: inline; }
+.hero h1 { display: block; }
+.hero h1 > .enter { display: inline-block; }
+.lede.enter, .hero-form.enter { display: block; }
+.hero-form.enter { display: flex; }
+.feature-row li.enter { display: inline-flex; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+
+/* Headline gradient slowly shifts */
+.gradient-text { background-size: 200% auto; animation: rise 0.7s var(--ease) both, gradient-pan 6s ease-in-out 0.8s infinite alternate; }
+@keyframes gradient-pan { to { background-position: 100% center; } }
+
+/* Background glow drifts */
+.hero-glow { animation: drift 14s ease-in-out infinite alternate; }
+@keyframes drift { 0% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(3%, 4%, 0) scale(1.05); } 100% { transform: translate3d(-3%, 1%, 0) scale(0.98); } }
+
+/* Eyebrow sparkle */
+.eyebrow svg { animation: twinkle 2.6s ease-in-out infinite; }
+@keyframes twinkle { 0%, 100% { transform: scale(1) rotate(0); opacity: 1; } 50% { transform: scale(1.2) rotate(15deg); opacity: 0.7; } }
+
+/* Shine sweep across the primary hero button */
+.btn.shine { position: relative; overflow: hidden; }
+.btn.shine::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 35%) 50%, transparent 70%); transform: translateX(-120%); }
+.btn.shine:hover::after { transform: translateX(120%); transition: transform 0.7s var(--ease); }
+.btn.primary:hover:not(:disabled) { box-shadow: 0 6px 20px -6px var(--accent), inset 0 1px 0 rgb(255 255 255 / 14%); }
+
+/* Hero canvas preview: keeps a 3:2 shape so the SVG edges line up with the nodes */
+.hero-canvas { height: auto; aspect-ratio: 3 / 2; }
+.hero-canvas:hover { transform: translateY(-4px) rotate(-0.4deg); transition: transform 0.5s var(--ease); }
+.hero-canvas { transition: transform 0.5s var(--ease); }
+.hero-edges path { vector-effect: non-scaling-stroke; }
+.packet { fill: var(--accent); filter: drop-shadow(0 0 3px var(--accent)); }
+.mini-node { animation: node-in 0.6s var(--ease) both, bob 5s ease-in-out infinite; }
+.mini-node.m1 { animation-delay: 0.35s, 1s; }
+.mini-node.m2 { animation-delay: 0.55s, 1.8s; }
+.mini-node.m3 { animation-delay: 0.75s, 2.6s; }
+@keyframes node-in { from { opacity: 0; transform: translateY(10px) scale(0.94); } to { opacity: 1; transform: none; } }
+@keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -4px; } }
+.mini-badge { animation: badge-in 0.4s var(--ease) both; }
+.m1 .mini-badge { animation-delay: 1.1s; }
+.m2 .mini-badge { animation-delay: 1.5s; }
+.m3 .mini-badge { animation-delay: 1.9s, 2.4s; animation-name: badge-in, breathe; animation-duration: 0.4s, 1.6s; animation-iteration-count: 1, infinite; }
+@keyframes badge-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+@keyframes breathe { 50% { transform: scale(1.08); } }
+.mini-node.cat-people { animation-name: node-in, bob, wait-glow; animation-duration: 0.6s, 5s, 2s; animation-iteration-count: 1, infinite, infinite; animation-delay: 0.75s, 2.6s, 1.5s; }
+@keyframes wait-glow { 50% { box-shadow: 0 0 0 6px var(--warn-soft), var(--shadow-md); } }
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: ping 1.6s infinite; }
+
+/* Sections fade in as they scroll into view */
+.reveal { opacity: 0; transform: translateY(24px); transition: opacity 0.7s var(--ease), transform 0.7s var(--ease); }
+.reveal.in-view { opacity: 1; transform: none; }
+.reveal .wf-card, .reveal .template-card { animation: none; }
+.reveal.in-view .wf-card, .reveal.in-view .template-card { animation: card-in 0.55s var(--ease) both; }
+.wf-card.skeleton { animation: shimmer 1.4s infinite linear !important; }
+@keyframes card-in { from { opacity: 0; transform: translateY(12px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+/* Cursor spotlight on cards */
+.spotlight { position: relative; overflow: hidden; isolation: isolate; }
+.spotlight::before { content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity 0.25s; pointer-events: none;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), var(--accent-soft), transparent 65%); }
+.spotlight:hover::before { opacity: 1; }
+.wf-card:hover .wf-icon { transform: rotate(-8deg) scale(1.08); }
+.wf-icon, .app-icon { transition: transform 0.3s var(--ease); }
+.template-card:hover .app-icon { transform: translateY(-3px); }
+.template-card:hover .app-icon:nth-child(2) { transition-delay: 0.05s; }
+.template-card:hover .app-icon:nth-child(3) { transition-delay: 0.1s; }
+
+/* Logo */
+.logo-mark { transition: transform 0.4s var(--ease); }
+.logo-link:hover .logo-mark, .toolbar-home:hover .logo-mark { transform: rotate(-10deg) scale(1.06); }
+
+/* ---------- editor motion ---------- */
+.step-node { animation: node-in 0.4s var(--ease) both; }
+.step-node.status-success { animation: success-flash 0.9s var(--ease); }
+.step-node.status-failed { animation: shake 0.45s var(--ease); }
+@keyframes success-flash { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent), var(--shadow-sm); } 100% { box-shadow: 0 0 0 10px transparent, var(--shadow-sm); } }
+@keyframes shake { 20%, 60% { translate: -3px 0; } 40%, 80% { translate: 3px 0; } }
+.step-node .node-icon { transition: transform 0.25s var(--ease); }
+.step-node:hover .node-icon { transform: scale(1.08); }
+.step-badge { animation: badge-in 0.3s var(--ease) both; }
+.status-waiting .step-badge { animation: badge-in 0.3s var(--ease) both, breathe 1.6s ease-in-out 0.3s infinite; }
+
+/* Edges along the path a run took */
+.react-flow__edge.edge-taken .react-flow__edge-path { stroke: var(--ok); stroke-width: 2; }
+.react-flow__edge.edge-active .react-flow__edge-path { stroke: var(--warn); stroke-dasharray: 6 5; animation: dash 0.7s linear infinite; }
+
+.palette-item .node-icon { transition: transform 0.25s var(--ease); }
+.palette-item:hover .node-icon { transform: rotate(-6deg) scale(1.1); }
+.palette-group { animation: rise 0.45s var(--ease) both; }
+.palette-group:nth-of-type(2) { animation-delay: 0.05s; }
+.palette-group:nth-of-type(3) { animation-delay: 0.1s; }
+.palette-group:nth-of-type(4) { animation-delay: 0.15s; }
+.palette-group:nth-of-type(5) { animation-delay: 0.2s; }
+.palette-group:nth-of-type(6) { animation-delay: 0.25s; }
+
+/* Run log rows cascade in */
+.run-detail > .step-log { animation: card-in 0.35s var(--ease) both; }
+.run-detail > .step-log:nth-of-type(2) { animation-delay: 0.04s; }
+.run-detail > .step-log:nth-of-type(3) { animation-delay: 0.08s; }
+.run-detail > .step-log:nth-of-type(4) { animation-delay: 0.12s; }
+.run-detail > .step-log:nth-of-type(5) { animation-delay: 0.16s; }
+.run-detail > .step-log:nth-of-type(6) { animation-delay: 0.2s; }
+.run-detail > .step-log:nth-of-type(n + 7) { animation-delay: 0.24s; }
+.run-list li { animation: card-in 0.3s var(--ease) both; }
+.approval .node-icon { animation: wave 2.4s ease-in-out infinite; transform-origin: 60% 80%; }
+@keyframes wave { 0%, 60%, 100% { transform: rotate(0); } 70% { transform: rotate(14deg); } 80% { transform: rotate(-8deg); } 90% { transform: rotate(10deg); } }
+
+.empty-icon { animation: float 4s ease-in-out infinite; }
+@keyframes float { 50% { transform: translateY(-5px); } }
+.modal-icon svg { animation: twinkle 2.6s ease-in-out infinite; }
+.count { transition: transform 0.3s var(--ease); }
+.tabs button:hover .count { transform: scale(1.1); }
+.hero h1 > .enter { display: block; width: fit-content; }
+.hero-canvas { animation: pop 0.6s 0.1s var(--ease) backwards; }

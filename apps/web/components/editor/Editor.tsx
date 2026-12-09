@@ -285,6 +285,19 @@ function EditorInner({ workflowId }: { workflowId: string }) {
 
   const stepStatus = useMemo(() => new Map((selectedRun?.steps ?? []).map((s) => [s.nodeId, s])), [selectedRun]);
 
+  // While a run is shown, edges light up along the path it took, and flow into steps that are still in progress.
+  const displayEdges = useMemo(() => {
+    if (stepStatus.size === 0) return edges;
+    return edges.map((e) => {
+      const from = stepStatus.get(e.source);
+      const to = stepStatus.get(e.target);
+      const taken = from && to && from.status === "success" && (from.handle ?? "main") === (e.sourceHandle ?? "main") && to.status !== "skipped";
+      if (!taken) return e;
+      const active = to.status === "running" || to.status === "waiting";
+      return { ...e, animated: active, className: `${e.className ?? ""} edge-taken ${active ? "edge-active" : ""}`.trim() };
+    });
+  }, [edges, stepStatus]);
+
   // Cmd/Ctrl+S saves.
   const saveRef = useLatest(save);
   useEffect(() => {
@@ -359,7 +372,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
           <RunStatusContext.Provider value={stepStatus}>
             <ReactFlow
               nodes={nodes}
-              edges={edges}
+              edges={displayEdges}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
