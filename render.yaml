@@ -41,9 +41,9 @@ services:
         sync: false
       - key: CORS_ORIGIN # e.g. https://anw-web.onrender.com
         sync: false
-      # Password the editor asks for. Keeps strangers from running workflows on your keys.
-      - key: EDITOR_PASSWORD
-        sync: false
+      # "false" stops new sign ups once your own account exists (the first account can always be made).
+      - key: ALLOW_SIGNUPS
+        value: "true"
       - key: MCP_TOKEN
         generateValue: true
       # AI (optional, set at least one for AI nodes)

@@ -3,6 +3,7 @@
  * against real Postgres and Redis. Runs only when RUN_INTEGRATION=1.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { signInAs } from "./helpers";
 import { razorpaySignature, twilioSignature } from "../src/webhook-security";
 
 const enabled = process.env.RUN_INTEGRATION === "1";
@@ -24,6 +25,7 @@ describe.skipIf(!enabled)("signed webhooks (integration)", async () => {
 
   beforeAll(async () => {
     app = await buildApp({ db, logger: false });
+    await signInAs(app);
     runWorker = createRunWorker(db, 5);
   });
   afterAll(async () => {
@@ -116,19 +118,13 @@ describe.skipIf(!enabled)("signed webhooks (integration)", async () => {
     expect(JSON.stringify(status)).not.toContain("test-twilio-token");
   });
 
-  it("guards the editor API with EDITOR_PASSWORD, but not webhooks or health", async () => {
-    const { config } = await import("../src/config");
+  it("needs a session for the editor API, but not for webhooks or health", async () => {
     const id = await activeWebhook("Guarded", "none", { type: "data.transform", params: { fields: { ok: "yes" } } });
-    config.editorPassword = "demo-pass";
-    try {
-      expect((await app.inject({ method: "GET", url: "/api/workflows" })).statusCode).toBe(401);
-      expect((await app.inject({ method: "GET", url: "/api/workflows", headers: { authorization: "Bearer wrong" } })).statusCode).toBe(401);
-      expect((await app.inject({ method: "GET", url: "/api/workflows", headers: { authorization: "Bearer demo-pass" } })).statusCode).toBe(200);
-      expect((await app.inject({ method: "GET", url: "/api/integrations?access_token=demo-pass" })).statusCode).toBe(200);
-      expect((await app.inject({ method: "GET", url: "/api/health" })).statusCode).toBe(200);
-      expect((await app.inject({ method: "POST", url: `/webhooks/${id}`, payload: {} })).statusCode).toBe(202);
-    } finally {
-      config.editorPassword = undefined;
-    }
+    const anonymous = { authorization: "" };
+    expect((await app.inject({ method: "GET", url: "/api/workflows", headers: anonymous })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/api/workflows", headers: { authorization: "Bearer wrong" } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/api/health", headers: anonymous })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: `/webhooks/${id}`, payload: {}, headers: anonymous })).statusCode).toBe(202);
   });
+
 });

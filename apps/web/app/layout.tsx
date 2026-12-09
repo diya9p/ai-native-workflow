@@ -3,7 +3,7 @@ import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import "@xyflow/react/dist/style.css";
 import "./globals.css";
-import { AuthGate } from "@/components/AuthGate";
+import { AuthProvider } from "@/components/AuthProvider";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
@@ -32,8 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: `window.__ANW_API_URL__=${JSON.stringify(apiUrl).replace(/</g, "\\u003c")};` }} />
       </head>
       <body>
-        {children}
-        <AuthGate />
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );

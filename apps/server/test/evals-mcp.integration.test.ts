@@ -8,6 +8,7 @@ import { estimateCostUsd } from "@anw/engine";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { signInAs } from "./helpers";
 
 const enabled = process.env.RUN_INTEGRATION === "1";
 
@@ -44,6 +45,7 @@ describe.skipIf(!enabled)("evals and MCP export (integration)", async () => {
 
   beforeAll(async () => {
     app = await buildApp({ db, logger: false, llm: fakeLlm });
+    await signInAs(app);
     address = await app.listen({ port: 0, host: "127.0.0.1" });
     runWorker = createRunWorker(db, 5, { llm: fakeLlm });
   });

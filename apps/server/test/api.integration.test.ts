@@ -5,6 +5,7 @@
  */
 import { Worker } from "bullmq";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { signInAs } from "./helpers";
 
 const enabled = process.env.RUN_INTEGRATION === "1";
 
@@ -29,6 +30,7 @@ describe.skipIf(!enabled)("API + worker (integration)", async () => {
 
   beforeAll(async () => {
     app = await buildApp({ db, logger: false });
+    await signInAs(app);
     worker = new Worker(RUNS_QUEUE, (job) => processRun(db, job.data.runId), { connection });
   });
 
@@ -152,6 +154,7 @@ describe.skipIf(!enabled)("approvals (integration)", async () => {
 
   beforeAll(async () => {
     app = await buildApp({ db, logger: false });
+    await signInAs(app);
     worker = new Worker(RUNS_QUEUE, (job) => processRun(db, job.data.runId), { connection });
   });
   afterAll(async () => {

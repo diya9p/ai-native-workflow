@@ -3,8 +3,9 @@ import { generateWorkflow, MODELS } from "@anw/engine";
 import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { currentUser } from "../auth";
 import type { Db } from "../db/client";
-import { runSteps, runs } from "../db/schema";
+import { runSteps, runs, workflows } from "../db/schema";
 import { publishRunEvent } from "../events";
 import { requeueRun } from "../runs";
 
@@ -85,12 +86,13 @@ export async function aiRoutes(app: FastifyInstance, { db, llm }: { db: Db; llm:
   });
 
   /** Runs waiting on a person, newest first: a simple approvals inbox. */
-  app.get("/api/approvals", async () => {
+  app.get("/api/approvals", async (req) => {
     const rows = await db
       .select({ runId: runSteps.runId, nodeId: runSteps.nodeId, nodeName: runSteps.nodeName, request: runSteps.output, since: runSteps.startedAt, workflowId: runs.workflowId })
       .from(runSteps)
       .innerJoin(runs, eq(runs.id, runSteps.runId))
-      .where(and(eq(runSteps.status, "waiting"), eq(runs.status, "waiting")));
+      .innerJoin(workflows, eq(workflows.id, runs.workflowId))
+      .where(and(eq(runSteps.status, "waiting"), eq(runs.status, "waiting"), eq(workflows.ownerId, currentUser(req).id)));
     return rows.sort((a, b) => b.since.getTime() - a.since.getTime());
   });
 

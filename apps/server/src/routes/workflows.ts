@@ -1,6 +1,7 @@
 import type { Json, WorkflowDefinition } from "@anw/engine";
 import { NODE_SPECS, WorkflowValidationError, findTrigger, findWorkflowIssues } from "@anw/engine";
 import { asc, desc, eq, sql } from "drizzle-orm";
+import { currentUser } from "../auth";
 import type { FastifyInstance } from "fastify";
 import type { Db } from "../db/client";
 import { runSteps, runs, workflows } from "../db/schema";
@@ -33,7 +34,7 @@ export async function workflowRoutes(app: FastifyInstance, { db }: { db: Db }) {
   // The node catalog, minus the zod schemas (those don't serialise).
   app.get("/api/nodes", async () => NODE_SPECS.map(({ params: _params, ...rest }) => rest));
 
-  app.get("/api/workflows", async () =>
+  app.get("/api/workflows", async (req) =>
     db
       .select({
         id: workflows.id,
@@ -44,6 +45,7 @@ export async function workflowRoutes(app: FastifyInstance, { db }: { db: Db }) {
         updatedAt: workflows.updatedAt,
       })
       .from(workflows)
+      .where(eq(workflows.ownerId, currentUser(req).id))
       .orderBy(desc(workflows.updatedAt)),
   );
 
@@ -52,6 +54,7 @@ export async function workflowRoutes(app: FastifyInstance, { db }: { db: Db }) {
     const [row] = await db
       .insert(workflows)
       .values({
+        ownerId: currentUser(req).id,
         name: body.name,
         description: body.description ?? "",
         definition: (body.definition as WorkflowDefinition | undefined) ?? starterDefinition(),

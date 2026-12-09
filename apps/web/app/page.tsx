@@ -1,289 +1,427 @@
 "use client";
 
-import { WORKFLOW_TEMPLATES, type WorkflowTemplate } from "@anw/engine/templates";
+import { NODE_SPECS } from "@anw/engine/catalog";
+import { WORKFLOW_TEMPLATES } from "@anw/engine/templates";
 import {
   ArrowRight,
   Bot,
+  Check,
+  Clock,
   FlaskConical,
+  Globe,
   Hand,
+  History,
   IndianRupee,
   MessageCircle,
+  MousePointerClick,
+  Play,
   Plug,
-  Plus,
   RotateCcw,
-  Search,
   Sheet,
   ShieldCheck,
   Sparkles,
-  Workflow as WorkflowIcon,
+  Webhook,
+  Zap,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
-import type { IntegrationStatus, WorkflowSummary } from "@/lib/api";
-import { api } from "@/lib/api";
+import { Logo } from "@/components/brand/Logo";
+import { HeroCanvas } from "@/components/landing/HeroCanvas";
 import { stagger, trackSpotlight, useReveal } from "@/lib/motion";
-import { timeAgo } from "@/lib/time";
 
-export default function HomePage() {
-  const router = useRouter();
-  const [workflows, setWorkflows] = useState<WorkflowSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<IntegrationStatus | null>(null);
-  const [creating, setCreating] = useState<string | null>(null);
-
-  useReveal([workflows]);
-
-  useEffect(() => {
-    api.listWorkflows().then(setWorkflows).catch((e: Error) => setError(e.message));
-    api.integrations().then(setStatus).catch(() => setStatus(null));
-  }, []);
-
-  async function startFromTemplate(t: WorkflowTemplate) {
-    setCreating(t.id);
-    try {
-      const wf = await api.createWorkflow(t.name, { description: t.description, definition: t.definition });
-      router.push(`/workflows/${wf.id}`);
-    } catch (e) {
-      setError((e as Error).message);
-      setCreating(null);
-    }
-  }
-
-  async function create(e: React.FormEvent, withAi = false) {
-    e.preventDefault();
-    setCreating(withAi ? "ai" : "blank");
-    try {
-      const wf = await api.createWorkflow(name.trim() || "Untitled workflow");
-      router.push(`/workflows/${wf.id}${withAi ? "?generate=1" : ""}`);
-    } catch (err) {
-      setError((err as Error).message);
-      setCreating(null);
-    }
-  }
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q ? workflows?.filter((w) => w.name.toLowerCase().includes(q) || w.description?.toLowerCase().includes(q)) : workflows;
-  }, [workflows, query]);
-
+export default function LandingPage() {
+  useReveal();
   return (
-    <div className="page">
-      <AppHeader />
+    <div className="page landing">
+      <AppHeader variant="marketing" />
 
-      <main className="home">
-        <section className="hero">
+      <main>
+        {/* ---------- hero ---------- */}
+        <section className="home hero">
           <div className="hero-glow" aria-hidden="true" />
           <div className="hero-copy">
             <span className="eyebrow enter" style={stagger(0)}>
-              <Sparkles size={13} /> AI-native automation
+              <Sparkles size={13} /> AI-native workflow automation
             </span>
             <h1>
               <span className="enter" style={stagger(1, 90)}>Automations that </span>
               <span className="gradient-text enter" style={stagger(2, 90)}>never drop a step.</span>
             </h1>
             <p className="lede enter" style={stagger(3, 90)}>
-              Draw a workflow on the canvas or describe it in plain English. FlowForge runs it durably with retries, human approvals and a
-              step-by-step log for every run.
+              Draw a workflow on the canvas or describe it in plain English. FlowForge runs it durably, with retries, human approvals
+              and a step-by-step log for every run. Built for payments, WhatsApp and support teams.
             </p>
-
-            <form className="hero-form enter" style={stagger(4, 90)} onSubmit={(e) => void create(e)}>
-              <div className="input-wrap">
-                <WorkflowIcon size={16} className="input-icon" />
-                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name your workflow, e.g. Refund triage" aria-label="New workflow name" />
-              </div>
-              <button type="submit" className="btn primary lg shine" disabled={creating !== null}>
-                <Plus size={16} /> Create workflow
-              </button>
-              <button type="button" className="btn lg" disabled={creating !== null} onClick={(e) => void create(e, true)}>
-                <Sparkles size={16} /> Describe with AI
-              </button>
-            </form>
-
+            <div className="hero-ctas enter" style={stagger(4, 90)}>
+              <Link href="/signup" className="btn primary lg shine">
+                Start building free <ArrowRight size={16} />
+              </Link>
+              <a href="#how" className="btn lg">
+                <Play size={14} /> See how it works
+              </a>
+            </div>
             <ul className="feature-row">
-              {FEATURES.map(([Icon, label], i) => (
+              {HERO_POINTS.map(([Icon, label], i) => (
                 <li key={label} className="enter" style={stagger(i, 70, 500)}><Icon size={14} /> {label}</li>
               ))}
             </ul>
           </div>
-
           <HeroCanvas />
         </section>
 
-        {error && (
-          <div className="banner error-banner" role="alert">
-            <ShieldCheck size={16} />
-            <span>
-              Could not reach the FlowForge API: {error}. Check that the server is running and API_URL points to it.
-            </span>
-          </div>
-        )}
-
-        <section id="workflows" className="section reveal" data-reveal>
-          <div className="section-head">
-            <div>
-              <h2>Your workflows</h2>
-              <p className="muted">{workflows ? `${workflows.length} workflow${workflows.length === 1 ? "" : "s"}` : "Loading…"}</p>
-            </div>
-            {workflows && workflows.length > 0 && (
-              <div className="input-wrap search">
-                <Search size={15} className="input-icon" />
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search workflows" aria-label="Search workflows" />
-              </div>
-            )}
-          </div>
-
-          {workflows === null && !error && (
-            <div className="wf-grid">
-              {[0, 1, 2].map((i) => <div key={i} className="wf-card skeleton" style={stagger(i, 120)} />)}
-            </div>
-          )}
-
-          {workflows?.length === 0 && (
-            <div className="empty">
-              <div className="empty-icon"><WorkflowIcon size={22} /></div>
-              <h3>No workflows yet</h3>
-              <p className="muted">Name one above, describe it with AI, or start from a template below.</p>
-              <a href="#templates" className="btn">Browse templates <ArrowRight size={14} /></a>
-            </div>
-          )}
-
-          {filtered && filtered.length === 0 && workflows && workflows.length > 0 && (
-            <p className="muted pad">No workflows match “{query}”.</p>
-          )}
-
-          {filtered && filtered.length > 0 && (
-            <div className="wf-grid">
-              {filtered.map((wf, i) => (
-                <Link key={wf.id} href={`/workflows/${wf.id}`} className="wf-card spotlight" style={stagger(i, 70)} onMouseMove={trackSpotlight}>
-                  <div className="wf-card-top">
-                    <span className="wf-icon"><WorkflowIcon size={16} /></span>
-                    <span className={`status-chip ${wf.active ? "on" : "off"}`}>
-                      <span className="chip-dot" /> {wf.active ? "Active" : "Inactive"}
-                    </span>
-                  </div>
-                  <span className="wf-name">{wf.name}</span>
-                  {wf.description && <span className="wf-desc">{wf.description}</span>}
-                  <span className="wf-meta">
-                    v{wf.version} · updated {timeAgo(wf.updatedAt)}
-                    <ArrowRight size={14} className="wf-arrow" />
-                  </span>
-                </Link>
+        {/* ---------- integrations marquee ---------- */}
+        <section id="integrations" className="marquee-band" aria-label="Integrations">
+          <p className="band-label">Connects to the tools your business already runs on</p>
+          <div className="marquee">
+            <div className="marquee-track">
+              {[...INTEGRATIONS, ...INTEGRATIONS].map(([Icon, label, color], i) => (
+                <span key={i} className="marquee-item" aria-hidden={i >= INTEGRATIONS.length}>
+                  <span className="marquee-icon" style={{ background: color }}><Icon size={15} /></span>
+                  {label}
+                </span>
               ))}
             </div>
-          )}
+          </div>
         </section>
 
-        <section id="templates" className="section reveal" data-reveal>
-          <div className="section-head">
-            <div>
-              <h2>Start from a template</h2>
-              <p className="muted">Ready-made flows for payments, WhatsApp and support. Open one, then tweak it on the canvas.</p>
-            </div>
-          </div>
-          <div className="template-grid">
-            {WORKFLOW_TEMPLATES.map((t, i) => (
-              <button key={t.id} type="button" className="template-card spotlight" style={stagger(i, 80)} onMouseMove={trackSpotlight} disabled={creating !== null} onClick={() => void startFromTemplate(t)}>
-                <span className="template-icons">
-                  {t.needs.map((n) => {
-                    const Icon = NEED_ICONS[n];
-                    return <span key={n} className={`app-icon need-${n}`}><Icon size={15} /></span>;
-                  })}
-                </span>
-                <strong>{t.name}</strong>
-                <span className="template-desc">{t.description}</span>
-                <span className="template-foot">
-                  <span className="template-needs">
-                    {t.needs.map((n) => (
-                      <span key={n} className={`pill ${needReady(n, status) ? "" : "warn"}`} title={needReady(n, status) ? "Set up on the server" : "Not set up on the server yet"}>
-                        {NEED_LABELS[n]}
-                      </span>
-                    ))}
-                  </span>
-                  <span className="use-link">
-                    {creating === t.id ? "Opening…" : "Use"} <ArrowRight size={13} />
-                  </span>
-                </span>
-              </button>
+        {/* ---------- features bento ---------- */}
+        <section id="features" className="home section-lg">
+          <SectionHead
+            kicker="Features"
+            title="Everything a production workflow needs"
+            text="Most automation tools are great until something fails at 2 AM. FlowForge is built around what happens when it does."
+          />
+          <div className="bento">
+            {FEATURES.map((f, i) => (
+              <article
+                key={f.title}
+                className={`bento-card spotlight reveal ${f.wide ? "wide" : ""}`}
+                data-reveal
+                style={{ transitionDelay: `${(i % 3) * 80}ms` }}
+                onMouseMove={trackSpotlight}
+              >
+                <span className="bento-icon" style={{ "--tone": f.tone } as React.CSSProperties}><f.icon size={18} /></span>
+                <h3>{f.title}</h3>
+                <p>{f.text}</p>
+                {f.visual}
+              </article>
             ))}
+          </div>
+        </section>
+
+        {/* ---------- how it works ---------- */}
+        <section id="how" className="home section-lg">
+          <SectionHead kicker="How it works" title="From idea to a live automation in minutes" />
+          <ol className="steps">
+            {STEPS.map((s, i) => (
+              <li key={s.title} className="step reveal" data-reveal style={{ transitionDelay: `${i * 120}ms` }}>
+                <span className="step-num">{i + 1}</span>
+                <span className="step-icon"><s.icon size={20} /></span>
+                <h3>{s.title}</h3>
+                <p>{s.text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* ---------- product showcase ---------- */}
+        <section className="home section-lg">
+          <SectionHead
+            kicker="See every step"
+            title="Know exactly what happened, and why"
+            text="Every run keeps the input, output, timing, attempts and AI cost of each step. Replay from any step without redoing the ones before it."
+          />
+          <Showcase />
+        </section>
+
+        {/* ---------- use cases ---------- */}
+        <section className="home section-lg">
+          <SectionHead kicker="Use cases" title="Start from a template that already works" />
+          <div className="usecases">
+            {WORKFLOW_TEMPLATES.map((t, i) => (
+              <article key={t.id} className="usecase spotlight reveal" data-reveal style={{ transitionDelay: `${i * 100}ms` }} onMouseMove={trackSpotlight}>
+                <div className="flow-chips">
+                  {t.definition.nodes.slice(0, 4).map((n, j) => (
+                    <span key={n.id} className="flow-chip-wrap">
+                      {j > 0 && <ArrowRight size={12} className="flow-arrow" />}
+                      <span className="flow-chip">{n.name}</span>
+                    </span>
+                  ))}
+                </div>
+                <h3>{t.name}</h3>
+                <p>{t.description}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* ---------- numbers ---------- */}
+        <section className="home">
+          <div className="stats reveal" data-reveal>
+            {[
+              [String(NODE_SPECS.length), "building blocks, from webhooks to AI agents"],
+              [String(WORKFLOW_TEMPLATES.length), "ready-made templates for India-first workflows"],
+              ["2", "LLM providers: OpenAI and Anthropic"],
+              ["100%", "of runs logged step by step"],
+            ].map(([n, label]) => (
+              <div key={label} className="stat">
+                <strong>{n}</strong>
+                <span>{label}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* ---------- FAQ ---------- */}
+        <section id="faq" className="home section-lg faq-wrap">
+          <SectionHead kicker="FAQ" title="Questions, answered" />
+          <div className="faq">
+            {FAQ.map(([q, a]) => (
+              <details key={q} className="faq-item reveal" data-reveal>
+                <summary>
+                  {q}
+                  <span className="faq-plus" aria-hidden="true" />
+                </summary>
+                <p>{a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        {/* ---------- final CTA ---------- */}
+        <section className="home">
+          <div className="cta-band reveal" data-reveal>
+            <div className="cta-glow" aria-hidden="true" />
+            <h2>Build your first workflow today</h2>
+            <p>Create a free account, pick a template, and press Run. It takes about two minutes.</p>
+            <div className="hero-ctas center-row">
+              <Link href="/signup" className="btn primary lg shine">Get started free <ArrowRight size={16} /></Link>
+              <Link href="/login" className="btn lg">Log in</Link>
+            </div>
           </div>
         </section>
       </main>
 
-      <footer className="site-footer">
-        <span className="muted small">© {new Date().getFullYear()} FlowForge · Durable workflow automation</span>
+      <footer className="landing-footer">
+        <div className="home footer-grid">
+          <div className="footer-brand">
+            <Logo />
+            <p className="muted small">Durable, AI-native workflow automation. Made in India.</p>
+          </div>
+          {FOOTER.map(([title, links]) => (
+            <div key={title} className="footer-col">
+              <h4>{title}</h4>
+              {links.map(([label, href]) => (
+                <Link key={label} href={href}>{label}</Link>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="home footer-bottom">
+          <span className="muted small">© {new Date().getFullYear()} FlowForge</span>
+        </div>
       </footer>
     </div>
   );
 }
 
-/** Decorative preview of a workflow on the canvas. */
-function HeroCanvas() {
+function SectionHead({ kicker, title, text }: { kicker: string; title: string; text?: string }) {
   return (
-    <div className="hero-canvas" aria-hidden="true">
-      <div className="hero-canvas-dots" />
-      <svg className="hero-edges" viewBox="0 0 150 100">
-        <path d={EDGE_1} />
-        <path d={EDGE_2} />
-        {/* Data packets travelling along the edges */}
-        <circle r="1.5" className="packet">
-          <animateMotion dur="2.4s" repeatCount="indefinite" path={EDGE_1} keyPoints="0;1;1" keyTimes="0;0.5;1" calcMode="linear" />
-        </circle>
-        <circle r="1.5" className="packet">
-          <animateMotion dur="2.4s" begin="1.2s" repeatCount="indefinite" path={EDGE_2} keyPoints="0;1;1" keyTimes="0;0.5;1" calcMode="linear" />
-        </circle>
-      </svg>
-      <div className="mini-node m1 cat-triggers" style={{ left: "4%", top: "11%" }}>
-        <span className="mini-icon"><MessageCircle size={14} /></span>
-        <span><b>WhatsApp message</b><i>Webhook</i></span>
-        <span className="mini-badge ok">✓ 12ms</span>
+    <div className="section-intro reveal" data-reveal>
+      <span className="kicker">{kicker}</span>
+      <h2>{title}</h2>
+      {text && <p>{text}</p>}
+    </div>
+  );
+}
+
+/** A framed, static mock of the editor with tabs for the canvas, run log and evals. */
+function Showcase() {
+  const [tab, setTab] = useState<"log" | "evals" | "approvals">("log");
+  return (
+    <div className="showcase reveal" data-reveal>
+      <div className="window-bar">
+        <span className="dots"><i /><i /><i /></span>
+        <span className="window-title">Refund triage · Run 0c73</span>
+        <div className="showcase-tabs" role="tablist">
+          {(
+            [
+              ["log", "Run log"],
+              ["approvals", "Approvals"],
+              ["evals", "Evals"],
+            ] as const
+          ).map(([key, label]) => (
+            <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="mini-node m2 cat-ai" style={{ left: "54%", top: "42%" }}>
-        <span className="mini-icon"><Bot size={14} /></span>
-        <span><b>Triage with AI</b><i>LLM · $0.0006</i></span>
-        <span className="mini-badge ok">✓ 840ms</span>
-      </div>
-      <div className="mini-node m3 cat-people" style={{ left: "20%", top: "73%" }}>
-        <span className="mini-icon"><Hand size={14} /></span>
-        <span><b>Approve refund</b><i>Human approval</i></span>
-        <span className="mini-badge wait">waiting</span>
-      </div>
-      <div className="hero-run"><span className="live-dot" />
-        Run #a41f · live
+      <div className="showcase-body" key={tab}>
+        {tab === "log" && (
+          <div className="mock-log">
+            {[
+              ["success", "Refund request", "Manual trigger", "2 ms", ""],
+              ["success", "Normalise request", "Transform", "3 ms", ""],
+              ["success", "Over ₹5,000?", "Condition", "1 ms", "→ true"],
+              ["success", "Classify reason", "LLM · claude-haiku", "812 ms", "$0.0004"],
+              ["failed", "Notify warehouse", "HTTP request", "1.2 s", "×3 retries"],
+              ["success", "Notify warehouse", "Replayed from here", "240 ms", "reused 4 steps"],
+            ].map(([status, name, type, ms, extra], i) => (
+              <div key={i} className={`mock-row ${status}`} style={stagger(i, 70)}>
+                <span className={`dot ${status}`} />
+                <span className="mock-name">{name}</span>
+                <span className="mock-type">{type}</span>
+                {extra && <span className={`pill ${status === "failed" ? "failed" : ""}`}>{extra}</span>}
+                <span className="mock-ms">{ms}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {tab === "approvals" && (
+          <div className="mock-approval">
+            <div className="approval">
+              <div className="approval-head">
+                <span className="node-icon cat-people"><Hand size={15} /></span>
+                <span>
+                  <strong>Refund ₹7,500 to Asha?</strong>
+                  <span className="muted small">Waiting for your decision · 2 min ago</span>
+                </span>
+              </div>
+              <pre>{`{ "reason": "Parcel arrived damaged", "order": "A-1001" }`}</pre>
+              <div className="approval-actions">
+                <span className="btn success"><Check size={14} /> Approve</span>
+                <span className="btn danger-outline">Reject</span>
+              </div>
+            </div>
+            <p className="muted small">Runs pause at an approval step and resume exactly where they stopped once someone decides.</p>
+          </div>
+        )}
+        {tab === "evals" && (
+          <div className="mock-evals">
+            <div className="mock-eval-head">
+              <strong>Classify reason</strong>
+              <span className="pill success">9/10 passed</span>
+            </div>
+            <div className="eval-history big">
+              {[60, 70, 70, 80, 90, 80, 90, 100, 90, 100].map((v, i) => (
+                <div key={i} className="eval-bar"><span className={v === 100 ? "ok" : "bad"} style={{ height: `${v}%`, animationDelay: `${i * 50}ms` }} /></div>
+              ))}
+            </div>
+            <ul className="check-list">
+              <li className="ok"><span>✓</span><span><strong>Equals</strong> category = &quot;refund&quot;</span></li>
+              <li className="ok"><span>✓</span><span><strong>Max cost</strong> $0.01</span></li>
+              <li className="bad"><span>✕</span><span><strong>LLM judge</strong> “Polite and offers a refund” · too curt</span></li>
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-const EDGE_1 = "M63 20 C 73.5 20, 70.5 50, 81 50";
-const EDGE_2 = "M109.5 58.5 C 109.5 76, 102 82, 87 82";
-
-const FEATURES: Array<[typeof Sparkles, string]> = [
+const HERO_POINTS: Array<[typeof Sparkles, string]> = [
   [RotateCcw, "Retries and replay"],
   [Hand, "Human approvals"],
   [FlaskConical, "Evals for AI steps"],
   [Plug, "MCP export"],
 ];
 
-const NEED_LABELS: Record<WorkflowTemplate["needs"][number], string> = {
-  whatsapp: "WhatsApp",
-  razorpay: "Razorpay",
-  sheets: "Google Sheets",
-  llm: "LLM key",
-};
+const INTEGRATIONS: Array<[typeof Sparkles, string, string]> = [
+  [MessageCircle, "WhatsApp", "#22c55e"],
+  [IndianRupee, "Razorpay", "#2563eb"],
+  [Sheet, "Google Sheets", "#16a34a"],
+  [Sparkles, "OpenAI", "#0f172a"],
+  [Bot, "Anthropic", "#d97706"],
+  [Webhook, "Webhooks", "#7c3aed"],
+  [Globe, "Any HTTP API", "#0891b2"],
+  [Clock, "Schedules", "#db2777"],
+  [Plug, "MCP clients", "#4f46e5"],
+];
 
-const NEED_ICONS: Record<WorkflowTemplate["needs"][number], typeof Sparkles> = {
-  whatsapp: MessageCircle,
-  razorpay: IndianRupee,
-  sheets: Sheet,
-  llm: Sparkles,
-};
+const FEATURES: Array<{ icon: typeof Sparkles; title: string; text: string; tone: string; wide?: boolean; visual?: React.ReactNode }> = [
+  {
+    icon: Sparkles,
+    title: "Describe it, get a workflow",
+    text: "Type what should happen in plain English. AI drafts the graph, a validator checks it, and you review before saving.",
+    tone: "var(--c-ai)",
+    wide: true,
+    visual: (
+      <div className="prompt-mock">
+        <span className="typing">Payment over ₹5,000? Ask a manager, then WhatsApp a receipt</span>
+        <div className="prompt-out">
+          <span className="flow-chip">Webhook</span><ArrowRight size={12} className="flow-arrow" />
+          <span className="flow-chip">Condition</span><ArrowRight size={12} className="flow-arrow" />
+          <span className="flow-chip">Approval</span><ArrowRight size={12} className="flow-arrow" />
+          <span className="flow-chip">WhatsApp</span>
+        </div>
+      </div>
+    ),
+  },
+  {
+    icon: RotateCcw,
+    title: "Durable by default",
+    text: "Retries with backoff, error branches, idempotency keys and crash recovery. A restart never loses a run.",
+    tone: "var(--c-actions)",
+  },
+  {
+    icon: Hand,
+    title: "Humans in the loop",
+    text: "Pause a run for approval, then resume exactly where it stopped, even days later.",
+    tone: "var(--c-people)",
+  },
+  {
+    icon: FlaskConical,
+    title: "Evals for AI steps",
+    text: "Save real inputs as test cases. Change a prompt or model and see the pass rate move before you ship.",
+    tone: "var(--c-triggers)",
+  },
+  {
+    icon: Plug,
+    title: "Your workflows as AI tools",
+    text: "Export any workflow over MCP so Claude, ChatGPT or an IDE agent can call it, with the same retries and logs.",
+    tone: "var(--accent)",
+  },
+  {
+    icon: History,
+    title: "Replay from any step",
+    text: "Fix a failing step and replay from there. Steps before it are reused, so nothing is charged or sent twice.",
+    tone: "var(--c-integrations)",
+    wide: true,
+    visual: (
+      <div className="replay-mock">
+        {["Trigger", "Create link", "Send WhatsApp", "Log to Sheets"].map((s, i) => (
+          <span key={s} className={`replay-step ${i < 2 ? "reused" : i === 2 ? "replay" : ""}`}>
+            {i < 2 ? <Check size={11} /> : i === 2 ? <RotateCcw size={11} /> : <Zap size={11} />} {s}
+          </span>
+        ))}
+      </div>
+    ),
+  },
+  {
+    icon: ShieldCheck,
+    title: "Safe webhooks",
+    text: "Signatures from Twilio and Razorpay are verified and duplicate events are dropped, so a payment is never processed twice.",
+    tone: "var(--ok)",
+  },
+];
 
-/** LLM keys are reported by /api/ai/providers, not here, so the home page doesn't mark them either way. */
-function needReady(need: WorkflowTemplate["needs"][number], status: IntegrationStatus | null): boolean {
-  if (!status || need === "llm") return true;
-  return status[need];
-}
+const STEPS = [
+  { icon: MousePointerClick, title: "Describe or draw", text: "Start from a template, drag nodes onto the canvas, or let AI draft the flow from a sentence." },
+  { icon: Play, title: "Test with a run", text: "Press Run with sample data and watch every step light up with its input, output and timing." },
+  { icon: Zap, title: "Turn it on", text: "Switch it to Active. Webhooks, schedules and MCP calls start real runs that you can monitor live." },
+];
+
+const FAQ: Array<[string, string]> = [
+  ["Do I need to write code?", "No. Most workflows are built from nodes on the canvas. When you need custom logic, there is a small JavaScript node and a Transform node that uses simple templates."],
+  ["Which AI models can I use?", "OpenAI and Anthropic models today. You bring your own API key, and FlowForge shows the estimated cost of every AI step."],
+  ["What happens when a step fails?", "It retries with backoff if you allow it, then either stops the run or continues on an error branch. You can replay from the failed step once it is fixed."],
+  ["Is my data safe?", "Webhook signatures from Twilio and Razorpay are verified, duplicate events are ignored, and your API keys stay in server environment variables, never in workflows."],
+  ["Can I self-host it?", "Yes. FlowForge runs with Docker Compose on any server with Postgres and Redis, and there is a ready blueprint for Render."],
+];
+
+const FOOTER: Array<[string, Array<[string, string]>]> = [
+  ["Product", [["Features", "/#features"], ["How it works", "/#how"], ["Integrations", "/#integrations"], ["FAQ", "/#faq"]]],
+  ["Account", [["Log in", "/login"], ["Sign up", "/signup"], ["Workflows", "/workflows"]]],
+  ["Build", [["Templates", "/workflows#templates"], ["Node catalog", "/#features"]]],
+];

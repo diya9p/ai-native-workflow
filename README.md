@@ -167,7 +167,7 @@ See [docs/architecture.md](docs/architecture.md) for the design and the reasonin
 - Replay re-sends the stored trigger payload. Payloads are kept in Postgres, so treat the database as sensitive.
 - `/mcp` is open when `MCP_TOKEN` is empty (the API logs a warning). Set a long random token before exposing it beyond your machine: every exported workflow becomes callable by whoever holds it.
 - Eval runs call real models and cost money; the cost is shown on every eval run.
-- There are no user accounts. For a public deployment set `EDITOR_PASSWORD`: the API then refuses `/api/*` without it, and the editor asks for it once. It is one shared password, fine for a demo, not a multi-user login.
+- The editor needs an account (email and password). Each user sees only their own workflows, runs and evals. Passwords are hashed with scrypt; sessions last 30 days and only a hash of the session token is stored. Set `ALLOW_SIGNUPS=false` to close sign ups once your own account exists.
 - Webhooks can require a Twilio or Razorpay signature (HMAC, checked in constant time). Signature headers are not stored with the payload.
 - Integration keys are read through an allowlist (`packages/engine/src/secrets.ts`), so a node can never read other env vars such as `DATABASE_URL`.
 

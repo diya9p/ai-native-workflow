@@ -19,7 +19,7 @@ x-server-env: &server-env
   MCP_TOKEN: ${MCP_TOKEN:-}
   MCP_TOOL_TIMEOUT_MS: ${MCP_TOOL_TIMEOUT_MS:-60000}
   # Integrations (docs/integrations.md). Empty = that node says it isn't set up.
-  EDITOR_PASSWORD: ${EDITOR_PASSWORD:-}
+  ALLOW_SIGNUPS: ${ALLOW_SIGNUPS:-true}
   PUBLIC_API_URL: ${PUBLIC_API_URL:-}
   TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
   TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}

@@ -36,6 +36,13 @@
       "when": 1796828954994,
       "tag": "0004_webhook_dedupe",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796838991279,
+      "tag": "0005_accounts",
+      "breakpoints": true
     }
   ]
 }

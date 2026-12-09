@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { currentUser } from "../auth";
 import { config } from "../config";
 import type { Db } from "../db/client";
 import { workflows } from "../db/schema";
@@ -33,11 +34,15 @@ export async function mcpRoutes(app: FastifyInstance, { db }: { db: Db }) {
     const body = mcpConfigSchema.parse(req.body);
     if (body.enabled) {
       const clash = await db
-        .select({ id: workflows.id, name: workflows.name, mcp: workflows.mcp })
+        .select({ id: workflows.id, name: workflows.name, mcp: workflows.mcp, ownerId: workflows.ownerId })
         .from(workflows)
         .where(and(ne(workflows.id, id)));
       const other = clash.find((w) => w.mcp?.enabled && w.mcp.toolName === body.toolName);
-      if (other) return reply.code(409).send({ error: `"${other.name}" already uses the tool name ${body.toolName}` });
+      if (other) {
+        // Tool names are shared by everyone on this server; only name the clashing workflow if it is the caller's own.
+        const who = other.ownerId === currentUser(req).id ? `"${other.name}"` : "Another workflow on this server";
+        return reply.code(409).send({ error: `${who} already uses the tool name ${body.toolName}` });
+      }
     }
     const [row] = await db.update(workflows).set({ mcp: body, updatedAt: new Date() }).where(eq(workflows.id, id)).returning();
     if (!row) return reply.code(404).send({ error: "Workflow not found" });
@@ -45,8 +50,8 @@ export async function mcpRoutes(app: FastifyInstance, { db }: { db: Db }) {
   });
 
   /** What AI clients currently see, for the editor. */
-  app.get("/api/mcp", async () => {
-    const rows = await db.select().from(workflows);
+  app.get("/api/mcp", async (req) => {
+    const rows = await db.select().from(workflows).where(eq(workflows.ownerId, currentUser(req).id));
     return {
       endpoint: "/mcp",
       tokenRequired: Boolean(config.mcpToken),
