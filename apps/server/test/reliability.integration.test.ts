@@ -7,6 +7,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { signInAs } from "./helpers";
 
 const enabled = process.env.RUN_INTEGRATION === "1";
 
@@ -20,6 +21,7 @@ describe.skipIf(!enabled)("reliability (integration)", async () => {
   const { processRun } = await import("../src/run-processor");
   const { eq } = await import("drizzle-orm");
 
+  let token = "";
   let app: Awaited<ReturnType<typeof buildApp>>;
   let runWorker: ReturnType<typeof createRunWorker>;
 
@@ -47,6 +49,7 @@ describe.skipIf(!enabled)("reliability (integration)", async () => {
     await new Promise<void>((r) => api.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
     app = await buildApp({ db, logger: false });
+    token = (await signInAs(app)).token;
     runWorker = createRunWorker(db, 5);
   });
 
@@ -163,7 +166,7 @@ describe.skipIf(!enabled)("reliability (integration)", async () => {
     // Listen on the SSE stream through a real socket.
     const address = await app.listen({ port: 0, host: "127.0.0.1" });
     const ctrl = new AbortController();
-    const res = await fetch(`${address}/api/runs/${runId}/events`, { signal: ctrl.signal });
+    const res = await fetch(`${address}/api/runs/${runId}/events?access_token=${token}`, { signal: ctrl.signal });
     expect(res.headers.get("content-type")).toBe("text/event-stream");
     const events: Array<{ kind: string; status: string }> = [];
     const reading = (async () => {

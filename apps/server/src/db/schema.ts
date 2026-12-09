@@ -16,9 +16,38 @@ export interface McpToolConfig {
   inputSchema: Record<string, unknown>;
 }
 
+/** A person who signs in to the editor. Email is stored lowercased. */
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  /** scrypt hash, see src/auth.ts. */
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Signed-in sessions. The browser holds a random token; only its SHA-256
+ * is stored, so a database leak does not hand out live sessions.
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
 /** A saved workflow. `definition` is the whole graph as JSON. */
 export const workflows = pgTable("workflows", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** Who owns it. Null only for workflows made before accounts existed; the first account claims them. */
+  ownerId: uuid("owner_id").references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   description: text("description").notNull().default(""),
   definition: jsonb("definition").$type<WorkflowDefinition>().notNull().default(sql`'{"nodes":[],"edges":[]}'::jsonb`),
@@ -166,6 +195,7 @@ export const evalRuns = pgTable(
   (t) => [index("eval_runs_workflow_node_idx").on(t.workflowId, t.nodeId, t.createdAt)],
 );
 
+export type UserRow = typeof users.$inferSelect;
 export type WorkflowRow = typeof workflows.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type RunStepRow = typeof runSteps.$inferSelect;

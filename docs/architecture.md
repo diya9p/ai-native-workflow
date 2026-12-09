@@ -254,7 +254,8 @@ Providers retry deliveries. `deliveryId()` takes the provider's event id (`x-raz
 
 - `startWorkers()` is shared by `worker.ts` and the API. With `EMBEDDED_WORKER=true` the API starts the workers in its own process, so the stack fits Render's free plan (no background workers there). The queue design is unchanged; this only decides which process consumes it.
 - The web app reads the API address at request time: `layout.tsx` is rendered per request and writes `window.__ANW_API_URL__` from `API_URL`. One built image works on any host, and changing the URL needs no rebuild.
-- `EDITOR_PASSWORD` is a single shared bearer password on `/api/*` (health check, webhooks and `/mcp` excluded, they have their own checks). Server-sent events can't set headers, so it may also come as `?access_token=`.
+- Accounts (`src/auth.ts`, `src/routes/auth.ts`): email and password, hashed with scrypt. Logging in returns a random session token that the browser sends as a bearer token (server-sent events can't set headers, so it may also come as `?access_token=`). Only the token's SHA-256 is stored, in `sessions`, with a 30 day expiry. Every `/api/*` route except health, sign up, log in and auth config needs a session; webhooks and `/mcp` keep their own checks. Failed logins are throttled per email and per IP.
+- Isolation: `workflows.owner_id` ties each workflow to a user. A `preHandler` hook maps a route's `:id` (workflow, run, eval case or eval run) to its workflow and answers 404 if the caller doesn't own it, so every existing route is covered without changing it; list routes filter by owner. MCP tool names stay unique per server because `/mcp` is one shared endpoint behind `MCP_TOKEN`.
 - Migrations run before the API starts (`apps/server/start.sh`, the container command on Render; Render runs that command without a shell, so it is a single script). Drizzle's migrator is safe to run on every boot.
 
 ### Schema changes (`drizzle/0004_webhook_dedupe.sql`)
@@ -270,7 +271,7 @@ Providers retry deliveries. `deliveryId()` takes the provider's event id (`x-raz
 - Eval suites run in the API request (max 50 cases per step).
 - MCP tool calls that outlast `MCP_TOOL_TIMEOUT_MS` return the run id instead of the result; MCP progress notifications are not sent yet.
 - The Code node is synchronous with a 1 second limit, using `node:vm`, which is not a hard sandbox.
-- No user accounts or multi-tenancy; `EDITOR_PASSWORD` is one shared password for a demo deployment.
+- Accounts have no password reset or email verification yet (there is no email provider). No teams or shared workflows.
 - The embedded worker (free hosting) shares a process with the API. Run them separately when traffic matters.
 - WhatsApp sends outside the 24-hour window need a template approved in Twilio; the node passes the Content SID but doesn't manage templates.
 - Integration nodes cover the common actions only (send, payment link, refund, fetch, append, read).

@@ -35,8 +35,8 @@ export const config = {
   razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || undefined,
   /** Verifies Twilio webhooks. Also used by the WhatsApp node. */
   twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || undefined,
-  /** Shared password for the editor API (/api/*). Unset = open (local development). See src/auth.ts. */
-  editorPassword: process.env.EDITOR_PASSWORD || undefined,
+  /** Whether anyone can create an account. The first account can always be made. See src/auth.ts. */
+  allowSignups: process.env.ALLOW_SIGNUPS !== "false",
   /** Run the queue worker inside the API process (one-service hosting, e.g. a free plan). */
   embeddedWorker: process.env.EMBEDDED_WORKER === "true",
   /** LLM provider keys. Either is optional; AI nodes say which one is missing. */

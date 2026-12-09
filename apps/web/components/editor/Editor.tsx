@@ -8,7 +8,9 @@ import { ArrowLeft, FlaskConical, History, Loader, MousePointerClick, Play, Plug
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LogoMark } from "@/components/brand/Logo";
+import { useRequireAuth } from "@/components/AuthProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { UserMenu } from "@/components/UserMenu";
 import { useColorMode } from "@/lib/useColorMode";
 import type { GeneratedWorkflow, RunDetail, RunSummary, Workflow } from "@/lib/api";
 import { ApiError, api, FINISHED_STATUSES } from "@/lib/api";
@@ -66,8 +68,11 @@ function EditorInner({ workflowId }: { workflowId: string }) {
     return () => clearTimeout(t);
   }, [message]);
 
+  const auth = useRequireAuth();
+
   // ---- load ---------------------------------------------------------------
   useEffect(() => {
+    if (auth.status !== "signed-in") return;
     api
       .getWorkflow(workflowId)
       .then((wf) => {
@@ -83,7 +88,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
       })
       .catch((e: Error) => setMessage({ kind: "error", text: e.message }));
     api.listRuns(workflowId).then(setRuns).catch(() => undefined);
-  }, [workflowId, setNodes, setEdges, fitView]);
+  }, [workflowId, setNodes, setEdges, fitView, auth.status]);
 
   const definition = useMemo(() => toDefinition(nodes, edges), [nodes, edges]);
   const dirty = workflow !== null && JSON.stringify({ name, def: definition }) !== savedJson;
@@ -319,7 +324,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
             <div className="empty-icon bad"><TriangleAlert size={22} /></div>
             <h3>Could not open this workflow</h3>
             <p className="muted">{message.text}</p>
-            <Link href="/" className="btn"><ArrowLeft size={14} /> Back to workflows</Link>
+            <Link href="/workflows" className="btn"><ArrowLeft size={14} /> Back to workflows</Link>
           </div>
         ) : (
           <div className="loading"><Loader size={18} className="spin" /> Loading workflow…</div>
@@ -331,11 +336,11 @@ function EditorInner({ workflowId }: { workflowId: string }) {
   return (
     <div className="editor">
       <header className="toolbar">
-        <Link href="/" className="toolbar-home" aria-label="All workflows" title="All workflows">
+        <Link href="/workflows" className="toolbar-home" aria-label="All workflows" title="All workflows">
           <LogoMark size={24} />
         </Link>
         <nav className="crumbs">
-          <Link href="/">Workflows</Link>
+          <Link href="/workflows">Workflows</Link>
           <span className="crumb-sep">/</span>
           <input className="title-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Workflow name" />
         </nav>
@@ -363,6 +368,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
         <button className="btn primary" onClick={run} disabled={busy}><Play size={14} fill="currentColor" /> Run</button>
         <span className="toolbar-sep" />
         <ThemeToggle />
+        <UserMenu compact />
       </header>
 
       <div className="workspace">
