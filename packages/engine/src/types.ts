@@ -1,3 +1,5 @@
+import type { LlmUsage } from "./llm/models";
+
 /**
  * Core data model for a workflow.
  *
@@ -37,7 +39,11 @@ export interface WorkflowDefinition {
   edges: WorkflowEdge[];
 }
 
-export type StepStatus = "running" | "success" | "failed" | "skipped";
+/**
+ * "waiting" means the step paused the run, e.g. a human approval. The run
+ * resumes once the step is decided and becomes "success".
+ */
+export type StepStatus = "running" | "success" | "failed" | "skipped" | "waiting";
 
 /** The persisted outcome of one node in one run. */
 export interface StepRecord {
@@ -51,10 +57,12 @@ export interface StepRecord {
   startedAt: string;
   finishedAt?: string;
   durationMs?: number;
+  /** Tokens and estimated cost, for AI nodes. */
+  usage?: LlmUsage;
 }
 
 export interface RunResult {
-  status: "success" | "failed";
+  status: "success" | "failed" | "waiting";
   /** Output of the last successful node in execution order. */
   output: Json;
   steps: StepRecord[];

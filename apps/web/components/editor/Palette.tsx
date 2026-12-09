@@ -6,10 +6,10 @@ export const DRAG_MIME = "application/x-workflow-node";
 
 /** Node types you can drag onto the canvas. */
 export function Palette({ hasTrigger }: { hasTrigger: boolean }) {
-  const groups = [
-    { title: "Triggers", items: NODE_SPECS.filter((s) => s.kind === "trigger") },
-    { title: "Actions", items: NODE_SPECS.filter((s) => s.kind === "action") },
-  ];
+  const groups = (["Triggers", "Actions", "AI", "People"] as const).map((title) => ({
+    title,
+    items: NODE_SPECS.filter((s) => s.category === title),
+  }));
   return (
     <aside className="palette">
       {groups.map((g) => (

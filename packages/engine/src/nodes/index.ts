@@ -2,6 +2,9 @@ import { code } from "./code";
 import { condition } from "./condition";
 import { httpRequest } from "./http";
 import { transform } from "./transform";
+import { llm } from "./llm";
+import { agent } from "./agent";
+import { approval } from "./approval";
 import { passThroughTrigger } from "./triggers";
 import type { NodeExecutor } from "./types";
 
@@ -14,6 +17,9 @@ export const EXECUTORS: Record<string, NodeExecutor> = {
   "data.transform": transform,
   "data.code": code,
   "logic.condition": condition,
+  "ai.llm": llm,
+  "ai.agent": agent,
+  "human.approval": approval,
 };
 
-export type { NodeExecutor, NodeExecutionContext, NodeResult } from "./types";
+export type { NodeExecutor, NodeExecutionContext, NodeResult, NodeServices } from "./types";

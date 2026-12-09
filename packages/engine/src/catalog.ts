@@ -7,6 +7,7 @@
  * zod schemas here are the single source of truth for validation on both sides.
  */
 import { z } from "zod";
+import { DEFAULT_MODEL, MODELS } from "./llm/models";
 
 export type NodeKind = "trigger" | "action";
 
@@ -17,6 +18,8 @@ export interface FieldSpec {
   label: string;
   type: FieldType;
   options?: string[];
+  /** Display text for select options, keyed by option value. */
+  optionLabels?: Record<string, string>;
   placeholder?: string;
   help?: string;
 }
@@ -31,11 +34,19 @@ export interface NodeSpec {
   fields: FieldSpec[];
   params: z.ZodType<Record<string, unknown>>;
   defaults: Record<string, unknown>;
+  /** Palette section. */
+  category: "Triggers" | "Actions" | "AI" | "People";
+  /**
+   * Settings whose {{ templates }} the node fills in itself, later, with its
+   * own data (e.g. agent tools use {{ args.city }}). The executor leaves them as is.
+   */
+  deferTemplates?: string[];
 }
 
 const keyValue = z.record(z.string(), z.string());
 
 const manualTrigger = {
+  category: "Triggers",
   type: "trigger.manual",
   kind: "trigger",
   label: "Manual trigger",
@@ -49,6 +60,7 @@ const manualTrigger = {
 } satisfies NodeSpec;
 
 const webhookTrigger = {
+  category: "Triggers",
   type: "trigger.webhook",
   kind: "trigger",
   label: "Webhook / HTTP trigger",
@@ -67,6 +79,7 @@ const webhookTrigger = {
 } satisfies NodeSpec;
 
 const scheduleTrigger = {
+  category: "Triggers",
   type: "trigger.schedule",
   kind: "trigger",
   label: "Schedule",
@@ -84,6 +97,7 @@ const scheduleTrigger = {
 } satisfies NodeSpec;
 
 const httpRequest = {
+  category: "Actions",
   type: "http.request",
   kind: "action",
   label: "HTTP request",
@@ -109,6 +123,7 @@ const httpRequest = {
 } satisfies NodeSpec;
 
 const transform = {
+  category: "Actions",
   type: "data.transform",
   kind: "action",
   label: "Transform",
@@ -122,6 +137,7 @@ const transform = {
 } satisfies NodeSpec;
 
 const code = {
+  category: "Actions",
   type: "data.code",
   kind: "action",
   label: "Code (JavaScript)",
@@ -145,6 +161,7 @@ export const CONDITION_OPERATORS = [
 export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
 
 const condition = {
+  category: "Actions",
   type: "logic.condition",
   kind: "action",
   label: "Condition (if)",
@@ -163,6 +180,119 @@ const condition = {
   defaults: { left: "{{ input.status }}", operator: "equals", right: "200" },
 } satisfies NodeSpec;
 
+
+const modelField: FieldSpec = {
+  key: "model",
+  label: "Model",
+  type: "select",
+  options: MODELS.map((m) => m.ref),
+  optionLabels: Object.fromEntries(MODELS.map((m) => [m.ref, `${m.label} ($${m.inputPerMTok} / $${m.outputPerMTok} per 1M tokens)`])),
+};
+const modelParam = z.string().regex(/^(anthropic|openai):.+/, "pick a model").default(DEFAULT_MODEL);
+const maxTokensParam = z.coerce.number().int().min(16).max(64_000).default(4_000);
+
+const llm = {
+  category: "AI",
+  type: "ai.llm",
+  kind: "action",
+  label: "LLM",
+  description: "Sends a prompt to a language model. Use {{ templates }} to put data into the prompt. JSON mode parses the reply.",
+  outputs: ["main"],
+  fields: [
+    modelField,
+    { key: "system", label: "Instructions (system prompt)", type: "textarea", placeholder: "You are a support triage assistant…" },
+    { key: "prompt", label: "Prompt", type: "textarea", placeholder: "Classify this message: {{ input.body.text }}" },
+    { key: "outputFormat", label: "Output", type: "select", options: ["text", "json"], help: "json: reply must be a JSON object" },
+    { key: "maxTokens", label: "Max output tokens", type: "number" },
+  ],
+  params: z.object({
+    model: modelParam,
+    system: z.string().default(""),
+    prompt: z.string().min(1, "prompt is required"),
+    outputFormat: z.enum(["text", "json"]).default("text"),
+    maxTokens: maxTokensParam,
+  }),
+  defaults: {
+    model: DEFAULT_MODEL,
+    system: "",
+    prompt: "Summarise this in one sentence: {{ input }}",
+    outputFormat: "text",
+    maxTokens: 4000,
+  },
+} satisfies NodeSpec;
+
+export const agentToolSchema = z.object({
+  name: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, "tool names use letters, digits, _ or -"),
+  description: z.string().min(1),
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
+  url: z.string().min(1),
+  headers: z.record(z.string(), z.string()).optional(),
+  body: z.unknown().optional(),
+  /** JSON Schema for the arguments the model must supply. */
+  parameters: z.record(z.string(), z.unknown()).default({ type: "object", properties: {} }),
+});
+export type AgentTool = z.infer<typeof agentToolSchema>;
+
+const agent = {
+  category: "AI",
+  type: "ai.agent",
+  kind: "action",
+  label: "AI agent",
+  description:
+    "A model that works towards a goal by calling the HTTP tools you give it, then answers. Tool URLs and bodies can use {{ args.<name> }}.",
+  outputs: ["main"],
+  fields: [
+    modelField,
+    { key: "instructions", label: "Instructions", type: "textarea", placeholder: "You help customers track orders. Be brief." },
+    { key: "task", label: "Task", type: "textarea", placeholder: "{{ input.body.message }}" },
+    { key: "tools", label: "Tools (JSON array)", type: "json", help: "name, description, method, url, parameters" },
+    { key: "maxIterations", label: "Max tool rounds", type: "number" },
+  ],
+  params: z.object({
+    model: modelParam,
+    instructions: z.string().default(""),
+    task: z.string().min(1, "task is required"),
+    tools: z.array(agentToolSchema).default([]),
+    maxIterations: z.coerce.number().int().min(1).max(20).default(6),
+    maxTokens: maxTokensParam,
+  }),
+  defaults: {
+    model: DEFAULT_MODEL,
+    instructions: "You are a helpful assistant. Use the tools when you need data. Answer briefly.",
+    task: "{{ input }}",
+    tools: [
+      {
+        name: "get_weather",
+        description: "Current weather for a city",
+        method: "GET",
+        url: "https://wttr.in/{{ args.city }}?format=j1",
+        parameters: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
+      },
+    ],
+    maxIterations: 6,
+  },
+  deferTemplates: ["tools"],
+} satisfies NodeSpec;
+
+const approval = {
+  category: "People",
+  type: "human.approval",
+  kind: "action",
+  label: "Human approval",
+  description:
+    "Pauses the run until someone approves or rejects it in the Runs panel (or via the API). Continues on the 'approved' or 'rejected' output.",
+  outputs: ["approved", "rejected"],
+  fields: [
+    { key: "title", label: "Question", type: "text", placeholder: "Send this refund of ₹{{ input.amount }}?" },
+    { key: "details", label: "Details shown to the approver", type: "textarea", placeholder: "{{ input }}" },
+  ],
+  params: z.object({
+    title: z.string().min(1, "title is required"),
+    details: z.unknown().optional(),
+  }),
+  defaults: { title: "Approve this step?", details: "{{ input }}" },
+} satisfies NodeSpec;
+
 export const NODE_SPECS: NodeSpec[] = [
   manualTrigger,
   webhookTrigger,
@@ -171,6 +301,9 @@ export const NODE_SPECS: NodeSpec[] = [
   transform,
   code,
   condition,
+  llm,
+  agent,
+  approval,
 ];
 
 const byType = new Map(NODE_SPECS.map((s) => [s.type, s]));

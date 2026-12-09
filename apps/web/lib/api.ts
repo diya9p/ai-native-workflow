@@ -1,5 +1,5 @@
 // Type-only import: nothing from the engine's runtime (e.g. node:vm) reaches the browser.
-import type { Json, StepStatus, WorkflowDefinition } from "@anw/engine";
+import type { Json, LlmUsage, ModelInfo, StepStatus, WorkflowDefinition } from "@anw/engine";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -17,7 +17,7 @@ export interface Workflow extends WorkflowSummary {
   issues: string[];
 }
 
-export type RunStatus = "queued" | "running" | "success" | "failed";
+export type RunStatus = "queued" | "running" | "success" | "failed" | "waiting";
 
 export interface RunSummary {
   id: string;
@@ -26,6 +26,8 @@ export interface RunSummary {
   workflowVersion: number;
   error: string | null;
   attempts: number;
+  costUsd: number | null;
+  llmTokens: number | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -45,12 +47,21 @@ export interface RunStep {
   startedAt: string;
   finishedAt: string | null;
   durationMs: number | null;
+  usage: LlmUsage | null;
 }
 
 export interface RunDetail extends RunSummary {
   triggerPayload: Json | null;
   output: Json | null;
   steps: RunStep[];
+}
+
+export interface GeneratedWorkflow {
+  name: string;
+  definition: WorkflowDefinition;
+  issues: string[];
+  attempts: number;
+  usage?: LlmUsage;
 }
 
 export class ApiError extends Error {
@@ -83,5 +94,19 @@ export const api = {
   runWorkflow: (id: string) => request<{ runId: string }>(`/api/workflows/${id}/run`, { method: "POST", body: "{}" }),
   listRuns: (id: string) => request<RunSummary[]>(`/api/workflows/${id}/runs?limit=30`),
   getRun: (runId: string) => request<RunDetail>(`/api/runs/${runId}`),
+  decide: (runId: string, nodeId: string, decision: "approve" | "reject", comment?: string) =>
+    request<{ runId: string }>(`/api/runs/${runId}/approvals/${encodeURIComponent(nodeId)}`, {
+      method: "POST",
+      body: JSON.stringify({ decision, comment }),
+    }),
+  generateWorkflow: (description: string) =>
+    request<GeneratedWorkflow>("/api/ai/generate-workflow", { method: "POST", body: JSON.stringify({ description }) }),
+  providers: () => request<{ providers: Record<string, boolean>; models: ModelInfo[] }>("/api/ai/providers"),
   webhookUrl: (id: string) => `${API_URL}/webhooks/${id}`,
 };
+
+export function formatCost(usd: number | null | undefined): string {
+  if (usd === null || usd === undefined) return "";
+  if (usd === 0) return "$0";
+  return usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`;
+}

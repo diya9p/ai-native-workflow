@@ -12,6 +12,9 @@ x-server-env: &server-env
   WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
   WEBHOOK_SYNC_TIMEOUT_MS: ${WEBHOOK_SYNC_TIMEOUT_MS:-30000}
   RUN_TIMEOUT_MS: ${RUN_TIMEOUT_MS:-300000}
+  # LLM keys for AI nodes. Leave empty to run without AI; set them in .env, never in git.
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
 
 services:
   postgres:
