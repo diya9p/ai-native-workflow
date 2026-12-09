@@ -1,0 +1,96 @@
+# Render Blueprint: one click creates the whole stack on Render's free plan.
+# Guide: docs/deploy.md
+#
+#   anw-api    Fastify API + queue worker in one process (EMBEDDED_WORKER), Docker
+#   anw-web    Next.js editor, Docker
+#   anw-db     Postgres (workflows, runs, steps)
+#   anw-redis  Key Value / Redis (BullMQ queue, schedules, live run events)
+#
+# Secrets are marked sync: false. Render asks for them in the dashboard when you
+# create the Blueprint; they are never stored in this file or in git.
+
+services:
+  - type: web
+    name: anw-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./apps/server/Dockerfile
+    dockerContext: .
+    # Migrations run before the API starts (pre-deploy commands are paid-only on Render).
+    dockerCommand: sh -c "node dist/migrate.js && node dist/api.js"
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: anw-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: anw-redis
+          property: connectionString
+      # Free plan has no background workers, so the worker runs inside the API.
+      - key: EMBEDDED_WORKER
+        value: "true"
+      - key: WORKER_CONCURRENCY
+        value: "3"
+      # Set these two after the first deploy, from the URLs Render shows you.
+      - key: PUBLIC_API_URL # e.g. https://anw-api.onrender.com
+        sync: false
+      - key: CORS_ORIGIN # e.g. https://anw-web.onrender.com
+        sync: false
+      # Password the editor asks for. Keeps strangers from running workflows on your keys.
+      - key: EDITOR_PASSWORD
+        sync: false
+      - key: MCP_TOKEN
+        generateValue: true
+      # AI (optional, set at least one for AI nodes)
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      # WhatsApp via Twilio (optional)
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_WHATSAPP_FROM
+        value: "+14155238886" # Twilio Sandbox number; change for a real sender
+      # Razorpay (optional, test keys start with rzp_test_)
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      # Google Sheets (optional): the service-account key file, as JSON or base64
+      - key: GOOGLE_SERVICE_ACCOUNT_JSON
+        sync: false
+
+  - type: web
+    name: anw-web
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./apps/web/Dockerfile
+    dockerContext: .
+    envVars:
+      # Read when each page is served (app/layout.tsx), so no rebuild is needed to change it.
+      - key: API_URL # e.g. https://anw-api.onrender.com
+        sync: false
+
+  - type: keyvalue
+    name: anw-redis
+    plan: free
+    region: singapore
+    # BullMQ needs Redis to never evict queue keys.
+    maxmemoryPolicy: noeviction
+    ipAllowList: [] # only Render services can connect
+
+databases:
+  - name: anw-db
+    plan: free
+    region: singapore
+    databaseName: anw
+    user: anw

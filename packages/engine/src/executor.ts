@@ -4,6 +4,7 @@ import { assertValidWorkflow, topologicalOrder } from "./graph";
 import { EXECUTORS } from "./nodes/index";
 import type { NodeExecutor, NodeServices } from "./nodes/index";
 import { noLlm } from "./llm/client";
+import { noSecrets } from "./secrets";
 import { resolveTemplates } from "./template";
 import { ERROR_HANDLE } from "./types";
 import type { Json, RunResult, StepRecord, WorkflowDefinition, WorkflowEdge, WorkflowNode } from "./types";
@@ -110,7 +111,7 @@ export async function executeWorkflow(def: WorkflowDefinition, options: ExecuteO
   const signal = options.signal ?? new AbortController().signal;
   const sleep = options.sleep ?? sleepUnlessAborted;
   const hooks = options.hooks ?? {};
-  const services: NodeServices = { llm: options.services?.llm ?? noLlm };
+  const services: NodeServices = { llm: options.services?.llm ?? noLlm, secrets: options.services?.secrets ?? noSecrets };
   const previous = new Map((options.completedSteps ?? []).map((s) => [s.nodeId, s]));
 
   const order = topologicalOrder(def);

@@ -1,7 +1,42 @@
 // Type-only import: nothing from the engine's runtime (e.g. node:vm) reaches the browser.
 import type { EvalCaseResult, EvalCheck, Json, LlmUsage, ModelInfo, StepStatus, WorkflowDefinition, WorkflowNode } from "@anw/engine";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+declare global {
+  interface Window {
+    /** Set by app/layout.tsx from the API_URL env var when the page is served. */
+    __ANW_API_URL__?: string;
+  }
+}
+
+/**
+ * The API address as the browser sees it. Read at runtime (layout.tsx injects it),
+ * so one built image works on any host; NEXT_PUBLIC_API_URL is the build-time fallback.
+ */
+export function apiUrl(): string {
+  const runtime = typeof window !== "undefined" ? window.__ANW_API_URL__ : undefined;
+  return (runtime || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\/$/, "");
+}
+
+const PASSWORD_KEY = "anw-editor-password";
+
+/** The editor password (only used when the server sets EDITOR_PASSWORD), kept in this browser. */
+export const editorPassword = {
+  get: () => (typeof window !== "undefined" ? window.localStorage.getItem(PASSWORD_KEY) ?? "" : ""),
+  set: (value: string) => window.localStorage.setItem(PASSWORD_KEY, value),
+};
+
+/** Fired when the API answers 401; components/AuthGate.tsx shows the password prompt. */
+export const PASSWORD_REQUIRED_EVENT = "anw:password-required";
+
+export interface IntegrationStatus {
+  whatsapp: boolean;
+  razorpay: boolean;
+  sheets: boolean;
+  verifyTwilio: boolean;
+  verifyRazorpay: boolean;
+  razorpayMode: "test" | "live" | null;
+  publicApiUrl: string | null;
+}
 
 export interface WorkflowSummary {
   id: string;
@@ -119,12 +154,18 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const password = editorPassword.get();
+  const res = await fetch(`${apiUrl()}${path}`, {
     ...init,
-    headers: init?.body ? { "content-type": "application/json", ...init.headers } : init?.headers,
+    headers: {
+      ...(init?.body ? { "content-type": "application/json" } : {}),
+      ...(password ? { authorization: `Bearer ${password}` } : {}),
+      ...init?.headers,
+    },
     cache: "no-store",
   });
   if (res.status === 204) return undefined as T;
+  if (res.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(PASSWORD_REQUIRED_EVENT));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, res.status, data.issues ?? []);
   return data as T;
@@ -132,7 +173,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   listWorkflows: () => request<WorkflowSummary[]>("/api/workflows"),
-  createWorkflow: (name: string) => request<Workflow>("/api/workflows", { method: "POST", body: JSON.stringify({ name }) }),
+  createWorkflow: (name: string, extra?: { description?: string; definition?: WorkflowDefinition }) =>
+    request<Workflow>("/api/workflows", { method: "POST", body: JSON.stringify({ name, ...extra }) }),
   getWorkflow: (id: string) => request<Workflow>(`/api/workflows/${id}`),
   saveWorkflow: (id: string, body: { name?: string; definition?: WorkflowDefinition }) =>
     request<Workflow>(`/api/workflows/${id}`, { method: "PUT", body: JSON.stringify(body) }),
@@ -151,7 +193,11 @@ export const api = {
   /** Re-runs fromNodeId and everything after it as a new run. Without it: retry from where the run stopped. */
   replayRun: (runId: string, fromNodeId?: string) =>
     request<{ runId: string }>(`/api/runs/${runId}/replay`, { method: "POST", body: JSON.stringify(fromNodeId ? { fromNodeId } : {}) }),
-  runEventsUrl: (runId: string) => `${API_URL}/api/runs/${runId}/events`,
+  // EventSource can't send headers, so the password (if any) goes in the query string.
+  runEventsUrl: (runId: string) => {
+    const password = editorPassword.get();
+    return `${apiUrl()}/api/runs/${runId}/events${password ? `?access_token=${encodeURIComponent(password)}` : ""}`;
+  },
   listEvals: (workflowId: string, nodeId: string) =>
     request<{ cases: EvalCase[]; runs: EvalRunSummary[] }>(`/api/workflows/${workflowId}/evals?nodeId=${encodeURIComponent(nodeId)}`),
   addEval: (workflowId: string, nodeId: string, c: NewEvalCase) =>
@@ -166,11 +212,12 @@ export const api = {
   saveMcp: (workflowId: string, config: McpConfig) =>
     request<{ mcp: McpConfig; exported: boolean }>(`/api/workflows/${workflowId}/mcp`, { method: "PUT", body: JSON.stringify(config) }),
   mcpSummary: () => request<{ endpoint: string; tokenRequired: boolean; tools: { workflowId: string; toolName: string }[] }>("/api/mcp"),
-  mcpUrl: () => `${API_URL}/mcp`,
+  mcpUrl: () => `${apiUrl()}/mcp`,
   generateWorkflow: (description: string) =>
     request<GeneratedWorkflow>("/api/ai/generate-workflow", { method: "POST", body: JSON.stringify({ description }) }),
   providers: () => request<{ providers: Record<string, boolean>; models: ModelInfo[] }>("/api/ai/providers"),
-  webhookUrl: (id: string) => `${API_URL}/webhooks/${id}`,
+  integrations: () => request<IntegrationStatus>("/api/integrations"),
+  webhookUrl: (id: string) => `${apiUrl()}/webhooks/${id}`,
 };
 
 export function formatCost(usd: number | null | undefined): string {

@@ -4,7 +4,7 @@ import type { Json, NodeSettings as Reliability } from "@anw/engine";
 import type { FieldSpec } from "@anw/engine/catalog";
 import { getNodeSpec, MAX_RETRIES, resolveNodeSettings } from "@anw/engine/catalog";
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, type IntegrationStatus } from "@/lib/api";
 import type { StepNode } from "@/lib/flow";
 
 interface Props {
@@ -19,6 +19,13 @@ export function NodeSettings({ node, workflowId, onChange, onDelete }: Props) {
   const spec = getNodeSpec(node.data.nodeType);
   if (!spec) return <p className="error">Unknown node type {node.data.nodeType}</p>;
   const setParam = (key: string, value: Json) => onChange({ params: { ...node.data.params, [key]: value } });
+  const integrations = useIntegrationStatus();
+  // A field with showIf appears only while the setting it depends on has one of the listed values.
+  const visible = (field: FieldSpec) => {
+    if (!field.showIf) return true;
+    const current = node.data.params[field.showIf.key] ?? spec.defaults[field.showIf.key] ?? spec.fields.find((f) => f.key === field.showIf?.key)?.options?.[0];
+    return field.showIf.values.includes(String(current));
+  };
 
   return (
     <div className="settings">
@@ -36,10 +43,13 @@ export function NodeSettings({ node, workflowId, onChange, onDelete }: Props) {
         <div className="callout">
           <span className="small">Webhook URL (works while the workflow is active)</span>
           <code>{api.webhookUrl(workflowId)}</code>
+          <WebhookVerifyHint verify={String(node.data.params.verify ?? "none")} status={integrations} />
         </div>
       )}
 
-      {spec.fields.map((field) => (
+      <IntegrationHint nodeType={node.data.nodeType} status={integrations} />
+
+      {spec.fields.filter(visible).map((field) => (
         <Field key={`${node.id}:${field.key}`} field={field} value={node.data.params[field.key]} onChange={(v) => setParam(field.key, v)} />
       ))}
 
@@ -50,6 +60,56 @@ export function NodeSettings({ node, workflowId, onChange, onDelete }: Props) {
       <button className="btn danger" onClick={onDelete}>Delete node</button>
     </div>
   );
+}
+
+let statusCache: Promise<IntegrationStatus | null> | null = null;
+
+/** Which integrations the server has keys for. Fetched once per page load; null if the API is unreachable. */
+function useIntegrationStatus(): IntegrationStatus | null {
+  const [status, setStatus] = useState<IntegrationStatus | null>(null);
+  useEffect(() => {
+    statusCache ??= api.integrations().catch(() => null);
+    let live = true;
+    void statusCache.then((s) => live && setStatus(s));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return status;
+}
+
+const INTEGRATIONS: Record<string, { key: "whatsapp" | "razorpay" | "sheets"; name: string; envVars: string }> = {
+  "whatsapp.send": { key: "whatsapp", name: "WhatsApp (Twilio)", envVars: "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_WHATSAPP_FROM" },
+  "razorpay.payments": { key: "razorpay", name: "Razorpay", envVars: "RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET" },
+  "sheets.rows": { key: "sheets", name: "Google Sheets", envVars: "GOOGLE_SERVICE_ACCOUNT_JSON" },
+};
+
+/** Tells the user up front when a node would fail because the server has no keys for it. */
+function IntegrationHint({ nodeType, status }: { nodeType: string; status: IntegrationStatus | null }) {
+  const info = INTEGRATIONS[nodeType];
+  if (!info || !status) return null;
+  if (!status[info.key]) {
+    return (
+      <div className="callout warn small">
+        {info.name} is not set up on the server yet. Set {info.envVars} in the server environment (see docs/integrations.md), then restart it.
+      </div>
+    );
+  }
+  return (
+    <p className="muted small">
+      {info.name}: connected{info.key === "razorpay" && status.razorpayMode ? ` (${status.razorpayMode} mode)` : ""}.
+    </p>
+  );
+}
+
+function WebhookVerifyHint({ verify, status }: { verify: string; status: IntegrationStatus | null }) {
+  if (verify === "none" || !status) return null;
+  const ready = verify === "twilio" ? status.verifyTwilio : status.verifyRazorpay;
+  const envVar = verify === "twilio" ? "TWILIO_AUTH_TOKEN" : "RAZORPAY_WEBHOOK_SECRET";
+  if (!ready) return <span className="small warn-text">{envVar} is not set on the server, so every request will be refused.</span>;
+  if (verify === "twilio" && !status.publicApiUrl)
+    return <span className="small muted">Twilio signs the exact public URL. Behind a proxy, set PUBLIC_API_URL on the server so the check matches.</span>;
+  return <span className="small muted">Only requests signed by {verify === "twilio" ? "Twilio" : "Razorpay"} start a run.</span>;
 }
 
 /** Retries and error handling. Lives in node.settings, not params, because the engine (not the node) applies it. */

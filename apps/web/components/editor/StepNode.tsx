@@ -19,6 +19,9 @@ const ICONS: Record<string, string> = {
   "ai.llm": "✦",
   "ai.agent": "🤖",
   "human.approval": "✋",
+  "whatsapp.send": "💬",
+  "razorpay.payments": "₹",
+  "sheets.rows": "▦",
 };
 
 /** One box on the canvas. Output handles come from the catalog, so a condition gets "true" and "false". */

@@ -5,6 +5,9 @@ import { transform } from "./transform";
 import { llm } from "./llm";
 import { agent } from "./agent";
 import { approval } from "./approval";
+import { razorpay } from "./integrations/razorpay";
+import { sheets } from "./integrations/sheets";
+import { whatsappSend } from "./integrations/whatsapp";
 import { passThroughTrigger } from "./triggers";
 import type { NodeExecutor } from "./types";
 
@@ -20,6 +23,9 @@ export const EXECUTORS: Record<string, NodeExecutor> = {
   "ai.llm": llm,
   "ai.agent": agent,
   "human.approval": approval,
+  "whatsapp.send": whatsappSend,
+  "razorpay.payments": razorpay,
+  "sheets.rows": sheets,
 };
 
 export type { NodeExecutor, NodeExecutionContext, NodeResult, NodeServices } from "./types";
