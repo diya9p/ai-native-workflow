@@ -3,6 +3,7 @@ import type { LlmClient } from "@anw/engine";
 import { createLlmClient, WorkflowValidationError } from "@anw/engine";
 import Fastify from "fastify";
 import { ZodError } from "zod";
+import { AiAccess, type AiAccessOptions } from "./ai-access";
 import { registerAuth } from "./auth";
 import { config } from "./config";
 import type { Db } from "./db/client";
@@ -16,9 +17,23 @@ import { webhookRoutes } from "./routes/webhooks";
 import { workflowRoutes } from "./routes/workflows";
 
 /** Builds the HTTP app. Kept separate from api.ts so tests can call app.inject(). */
-/** `llm` can be replaced in tests; by default it is built from the API keys in the environment. */
-export async function buildApp({ db, logger = true, llm }: { db: Db; logger?: boolean; llm?: LlmClient }) {
+/**
+ * `llm` (the platform's client) and `ai` options can be replaced in tests; by
+ * default the client is built from the API keys in the environment.
+ */
+export async function buildApp({
+  db,
+  logger = true,
+  llm,
+  ai: aiOptions,
+}: {
+  db: Db;
+  logger?: boolean;
+  llm?: LlmClient;
+  ai?: AiAccessOptions;
+}) {
   const llmClient = llm ?? createLlmClient({ anthropicApiKey: config.anthropicApiKey, openaiApiKey: config.openaiApiKey });
+  const ai = new AiAccess(db, llmClient, aiOptions);
   const app = Fastify({ logger, bodyLimit: 1024 * 1024 });
   await app.register(cors, {
     origin: config.corsOrigin.split(",").map((o) => o.trim()),
@@ -45,9 +60,9 @@ export async function buildApp({ db, logger = true, llm }: { db: Db; logger?: bo
   await app.register(authRoutes, { db });
   await app.register(workflowRoutes, { db });
   await app.register(webhookRoutes, { db });
-  await app.register(aiRoutes, { db, llm: llmClient });
+  await app.register(aiRoutes, { db, ai });
   await app.register(runRoutes, { db });
-  await app.register(evalRoutes, { db, llm: llmClient });
+  await app.register(evalRoutes, { db, ai });
   await app.register(mcpRoutes, { db });
   await app.register(integrationRoutes);
   return app;

@@ -1016,3 +1016,40 @@ html { scroll-padding-top: 72px; }
   .header-cta .btn.primary svg { display: none; }
   .logo-word { font-size: 15px; }
 }
+
+/* ---------- Settings: AI keys and usage ---------- */
+.settings { max-width: 860px; }
+.settings .section, .settings.dash .section:first-of-type { padding-top: 20px; }
+.settings .section + .section { padding-top: 28px; }
+.settings-card { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-xs); padding: 20px; display: grid; gap: 16px; }
+.settings-card-head { display: flex; align-items: flex-start; gap: 12px; }
+.settings-card-head h2 { font-size: 17px; font-weight: 650; }
+.settings-card-head h3 { font-size: 15px; font-weight: 650; }
+.settings-card-head p { margin-top: 2px; }
+.settings-icon { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft, var(--bg-subtle)); color: var(--accent); }
+.settings-icon.provider-anthropic { background: color-mix(in srgb, #d97757 16%, transparent); color: #d97757; }
+.settings-icon.provider-openai { background: color-mix(in srgb, #10a37f 16%, transparent); color: #10a37f; }
+.key-title { flex: 1; display: grid; }
+.quota { display: grid; gap: 10px; }
+.quota-numbers { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+.quota-numbers strong { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+.quota-reset { margin-left: auto; }
+.meter { height: 8px; border-radius: 99px; background: var(--bg-subtle); overflow: hidden; }
+.meter span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.6s var(--ease); }
+.meter span.empty { background: var(--bad); }
+.quota-skeleton { height: 64px; border-radius: 10px; }
+.key-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+.key-card { gap: 12px; align-content: start; }
+.key-saved { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--bg-subtle); }
+.key-saved code { font-size: 13px; letter-spacing: 0.04em; }
+.key-form { display: flex; gap: 8px; }
+.key-form input { flex: 1; min-width: 0; }
+.key-link { color: var(--accent); justify-self: start; }
+.key-note { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
+.gen-quota { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gen-quota a { color: var(--accent); }
+@media (max-width: 640px) {
+  .key-grid { grid-template-columns: 1fr; }
+  .quota-reset { margin-left: 0; width: 100%; }
+  .key-form { flex-direction: column; }
+}

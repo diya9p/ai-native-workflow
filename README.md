@@ -83,6 +83,8 @@ curl -X POST http://localhost:4000/webhooks/<workflowId> \
 
 **AI nodes and cost:** set `ANTHROPIC_API_KEY` and/or `OPENAI_API_KEY` in `.env`. The *LLM* node sends a templated prompt (text or JSON output). The *AI agent* node works towards a task by calling HTTP tools you define on the node. Every AI step records tokens and an estimated cost, and each run shows its total.
 
+**Whose AI key pays:** each user gets a small number of free AI calls a day on the server's keys (`AI_FREE_DAILY_CALLS`, default 20). Under *AI keys and usage* (user menu), users can add their own OpenAI or Anthropic key; calls to that provider then use their key with no daily limit. Keys are encrypted with AES-256-GCM using `KEY_ENCRYPTION_SECRET`.
+
 **Retries and error branches:** every action node has a *When this step fails* section. Set retries (waits grow by the backoff factor, capped at 5 minutes), and choose whether a final failure stops the run or continues on the node's red `error` output, which receives `{ error, details, attempts }`. Errors that cannot succeed on a retry (bad settings, HTTP 400/401/404) fail at once.
 
 **Idempotency keys:** HTTP `POST/PUT/PATCH/DELETE` requests send `Idempotency-Key: <runId>:<nodeId>`. The key is the same on every retry and after a crash, so an API that supports it (most payment APIs do) applies the write once.

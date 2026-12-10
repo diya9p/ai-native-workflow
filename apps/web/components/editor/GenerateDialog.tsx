@@ -1,9 +1,10 @@
 "use client";
 
 import { Sparkles } from "lucide-react";
-import { useState } from "react";
-import type { GeneratedWorkflow } from "@/lib/api";
-import { api, formatCost } from "@/lib/api";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { AiStatus, GeneratedWorkflow } from "@/lib/api";
+import { ApiError, api, formatCost } from "@/lib/api";
 
 const EXAMPLES = [
   "When a Razorpay payment webhook arrives for more than ₹5,000, ask a manager to approve, then post the details to a Slack webhook.",
@@ -24,6 +25,12 @@ export function GenerateDialog({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quotaHit, setQuotaHit] = useState(false);
+  const [ai, setAi] = useState<AiStatus | null>(null);
+
+  useEffect(() => {
+    api.aiStatus().then(setAi).catch(() => setAi(null));
+  }, []);
 
   async function generate() {
     setBusy(true);
@@ -32,7 +39,9 @@ export function GenerateDialog({
       const wf = await api.generateWorkflow(text);
       onGenerated(wf);
     } catch (e) {
+      setQuotaHit(e instanceof ApiError && (e.status === 429 || e.status === 400));
       setError((e as Error).message);
+      api.aiStatus().then(setAi).catch(() => undefined);
     } finally {
       setBusy(false);
     }
@@ -54,7 +63,12 @@ export function GenerateDialog({
             </button>
           ))}
         </div>
-        {error && <p className="error small">{error}</p>}
+        {ai && <p className="muted small gen-quota">{whoPays(ai)} · <Link href="/settings">AI keys and usage</Link></p>}
+        {error && (
+          <p className="error small">
+            {error} {quotaHit && <Link href="/settings">Add your key</Link>}
+          </p>
+        )}
         <div className="modal-actions">
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={busy || text.trim().length < 10} onClick={generate}>
@@ -64,6 +78,14 @@ export function GenerateDialog({
       </div>
     </div>
   );
+}
+
+/** One line on whose key this generation will use. */
+function whoPays(ai: AiStatus): string {
+  if (ai.ownKeys.anthropic) return "Uses your own Anthropic key";
+  if (ai.ownKeys.openai) return "Uses your own OpenAI key";
+  if (!ai.platform.anthropic && !ai.platform.openai) return "Add your own API key to use AI";
+  return `${ai.free.remaining} of ${ai.free.limit} free AI calls left today`;
 }
 
 export function describeGeneration(wf: GeneratedWorkflow): string {

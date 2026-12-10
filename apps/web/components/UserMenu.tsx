@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, LogOut, Workflow } from "lucide-react";
+import { ChevronDown, KeyRound, LogOut, Workflow } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
@@ -51,6 +51,9 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
           </div>
           <Link href="/workflows" className="menu-item" role="menuitem" onClick={() => setOpen(false)}>
             <Workflow size={15} /> My workflows
+          </Link>
+          <Link href="/settings" className="menu-item" role="menuitem" onClick={() => setOpen(false)}>
+            <KeyRound size={15} /> AI keys and usage
           </Link>
           <button className="menu-item" role="menuitem" onClick={() => void signOut()}>
             <LogOut size={15} /> Sign out
