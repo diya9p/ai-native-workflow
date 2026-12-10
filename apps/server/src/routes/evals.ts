@@ -1,8 +1,10 @@
-import type { EvalCaseInput, EvalCheck, Json, LlmClient, WorkflowNode } from "@anw/engine";
+import type { EvalCaseInput, EvalCheck, Json, WorkflowNode } from "@anw/engine";
 import { EVAL_NODE_TYPES, evalCaseSchema, runEvalSuite } from "@anw/engine";
 import { and, asc, desc, eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
+import type { AiAccess } from "../ai-access";
+import { currentUser } from "../auth";
 import type { Db } from "../db/client";
 import type { EvalCaseRow } from "../db/schema";
 import { evalCases, evalRuns, runSteps, runs, workflows } from "../db/schema";
@@ -41,7 +43,7 @@ export function defaultChecksFor(output: unknown): EvalCheck[] {
   return [{ type: "judge", rubric: `Means the same as this known-good output:\n${JSON.stringify(output).slice(0, 2000)}` }];
 }
 
-export async function evalRoutes(app: FastifyInstance, { db, llm }: { db: Db; llm: LlmClient }) {
+export async function evalRoutes(app: FastifyInstance, { db, ai }: { db: Db; ai: AiAccess }) {
   /** Loads the workflow and checks that nodeId is an AI step in its saved definition. */
   async function aiNode(workflowId: string, nodeId: string, reply: FastifyReply) {
     const [wf] = await db.select().from(workflows).where(eq(workflows.id, workflowId));
@@ -167,6 +169,7 @@ export async function evalRoutes(app: FastifyInstance, { db, llm }: { db: Db; ll
 
     const node: WorkflowNode = found.node;
     const t0 = Date.now();
+    const llm = await ai.clientFor(currentUser(req).id);
     const suite = await runEvalSuite(node, cases.map(toCase), { services: { llm }, signal: AbortSignal.timeout(5 * 60_000) });
     const [row] = await db
       .insert(evalRuns)

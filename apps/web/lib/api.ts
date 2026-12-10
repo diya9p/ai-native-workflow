@@ -235,9 +235,24 @@ export const api = {
   generateWorkflow: (description: string) =>
     request<GeneratedWorkflow>("/api/ai/generate-workflow", { method: "POST", body: JSON.stringify({ description }) }),
   providers: () => request<{ providers: Record<string, boolean>; models: ModelInfo[] }>("/api/ai/providers"),
+  aiStatus: () => request<AiStatus>("/api/me/ai"),
+  saveAiKey: (provider: AiProvider, key: string) =>
+    request<AiStatus>(`/api/me/ai-keys/${provider}`, { method: "PUT", body: JSON.stringify({ key }) }),
+  removeAiKey: (provider: AiProvider) => request<AiStatus>(`/api/me/ai-keys/${provider}`, { method: "DELETE" }),
   integrations: () => request<IntegrationStatus>("/api/integrations"),
   webhookUrl: (id: string) => `${apiUrl()}/webhooks/${id}`,
 };
+
+export type AiProvider = "anthropic" | "openai";
+
+/** Whose key pays for AI calls: the user's own, or the free daily quota on the platform's keys. */
+export interface AiStatus {
+  available: Record<AiProvider, boolean>;
+  ownKeys: Partial<Record<AiProvider, { last4: string; updatedAt: string }>>;
+  platform: Record<AiProvider, boolean>;
+  free: { limit: number; used: number; remaining: number; resetsAt: string };
+  canSaveKeys: boolean;
+}
 
 export function formatCost(usd: number | null | undefined): string {
   if (usd === null || usd === undefined) return "";

@@ -1,8 +1,8 @@
-import type { LlmClient } from "@anw/engine";
 import { generateWorkflow, MODELS } from "@anw/engine";
 import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { PROVIDERS, QuotaExceededError, type AiAccess } from "../ai-access";
 import { currentUser } from "../auth";
 import type { Db } from "../db/client";
 import { runSteps, runs, workflows } from "../db/schema";
@@ -14,6 +14,16 @@ const generateBody = z.object({
   model: z.string().optional(),
 });
 
+const providerParams = z.object({ provider: z.enum(PROVIDERS) });
+const keyBody = z.object({
+  key: z
+    .string()
+    .trim()
+    .min(20, "that doesn't look like a full API key")
+    .max(500)
+    .regex(/^\S+$/, "API keys have no spaces"),
+});
+
 const decisionParams = z.object({ id: z.uuid(), nodeId: z.string().min(1) });
 const decisionBody = z.object({
   decision: z.enum(["approve", "reject"]),
@@ -21,21 +31,52 @@ const decisionBody = z.object({
   decidedBy: z.string().max(200).optional(),
 });
 
-export async function aiRoutes(app: FastifyInstance, { db, llm }: { db: Db; llm: LlmClient }) {
-  /** Which providers have keys, so the editor can mark unusable models. */
-  app.get("/api/ai/providers", async () => ({ providers: llm.available(), models: MODELS }));
+export async function aiRoutes(app: FastifyInstance, { db, ai }: { db: Db; ai: AiAccess }) {
+  /** Which providers this user can call (own key or free quota), so the editor can mark unusable models. */
+  app.get("/api/ai/providers", async (req) => {
+    const status = await ai.status(currentUser(req).id);
+    return { providers: status.available, models: MODELS, free: status.free, ownKeys: status.ownKeys };
+  });
+
+  /** The signed-in user's AI setup: own keys (last four characters only) and today's free quota. */
+  app.get("/api/me/ai", async (req) => ai.status(currentUser(req).id));
+
+  /** Saves the user's own key for a provider. Their calls to it then skip the free quota. */
+  app.put("/api/me/ai-keys/:provider", async (req) => {
+    const { provider } = providerParams.parse(req.params);
+    const { key } = keyBody.parse(req.body);
+    const user = currentUser(req);
+    await ai.saveKey(user.id, provider, key);
+    return ai.status(user.id);
+  });
+
+  app.delete("/api/me/ai-keys/:provider", async (req) => {
+    const { provider } = providerParams.parse(req.params);
+    const user = currentUser(req);
+    await ai.removeKey(user.id, provider);
+    return ai.status(user.id);
+  });
 
   /** Text to workflow. Returns a draft graph; nothing is saved until the user saves it. */
   app.post("/api/ai/generate-workflow", async (req, reply) => {
     const body = generateBody.parse(req.body);
+    const llm = await ai.clientFor(currentUser(req).id);
     const available = llm.available();
     if (!available.anthropic && !available.openai) {
-      return reply.code(400).send({ error: "No LLM provider configured. Set ANTHROPIC_API_KEY or OPENAI_API_KEY on the server." });
+      const status = await ai.status(currentUser(req).id);
+      if ((status.platform.anthropic || status.platform.openai) && status.free.remaining === 0) {
+        return reply.code(429).send({ error: new QuotaExceededError(status.free.limit).message, code: "quota" });
+      }
+      return reply.code(400).send({ error: "No AI key is set up yet. Add your own OpenAI or Anthropic key in Settings.", code: "no_key" });
     }
-    const model = body.model ?? (available.anthropic ? undefined : "openai:gpt-6.2-sol");
+    // Prefer a provider the user has their own key for, so generating doesn't use up free calls.
+    const own = (await ai.status(currentUser(req).id)).ownKeys;
+    const useOpenai = own.openai && !own.anthropic ? true : !available.anthropic;
+    const model = body.model ?? (useOpenai ? "openai:gpt-6.2-sol" : undefined);
     try {
       return await generateWorkflow(llm, body.description, { model });
     } catch (err) {
+      if (err instanceof QuotaExceededError) return reply.code(429).send({ error: err.message, code: "quota" });
       req.log.warn(err);
       return reply.code(502).send({ error: `Generation failed: ${(err as Error).message}` });
     }

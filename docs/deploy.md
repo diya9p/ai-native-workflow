@@ -17,7 +17,8 @@ Why one process for API and worker: Render's free plan has no background workers
 2. **New → Blueprint**, pick the repo and branch `main`. Render reads `render.yaml` and lists the four resources.
 3. Render asks for every variable marked `sync: false`. Fill in what you have now; the rest can stay empty and be added later under the service's **Environment** tab:
    - `ALLOW_SIGNUPS` defaults to `true`. After you create your own account you can set it to `false` so strangers can't sign up and run workflows on your keys.
-   - `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`: for AI nodes.
+   - `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`: for AI nodes. Every user gets `AI_FREE_DAILY_CALLS` calls a day (default 20) on these keys; users can add their own key under *AI keys and usage* for unlimited use.
+   - `KEY_ENCRYPTION_SECRET`: encrypts users' own API keys. The blueprint generates it; keep it stable, because changing it means users re-enter their keys.
    - Twilio, Razorpay and Google values: see [integrations.md](integrations.md).
    - `PUBLIC_API_URL`, `CORS_ORIGIN`, `API_URL`: leave empty for now (step 5).
 4. Press **Apply**. The first build takes a few minutes. The API runs database migrations each time it starts.

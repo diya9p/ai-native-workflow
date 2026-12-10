@@ -43,6 +43,38 @@ export const sessions = pgTable(
   (t) => [index("sessions_user_idx").on(t.userId)],
 );
 
+/**
+ * A user's own LLM provider key, so their AI calls are billed to them and
+ * have no daily limit. The key is encrypted with AES-256-GCM (see
+ * src/ai-access.ts); only the last four characters are kept in clear, for display.
+ */
+export const userApiKeys = pgTable(
+  "user_api_keys",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<"anthropic" | "openai">().notNull(),
+    keyCipher: text("key_cipher").notNull(),
+    last4: text("last4").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("user_api_keys_user_provider_idx").on(t.userId, t.provider)],
+);
+
+/** AI calls a user made on the platform's keys, per UTC day, for the free daily quota. */
+export const freeAiUsage = pgTable(
+  "free_ai_usage",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    calls: integer("calls").notNull().default(0),
+  },
+  (t) => [uniqueIndex("free_ai_usage_user_day_idx").on(t.userId, t.day)],
+);
+
 /** A saved workflow. `definition` is the whole graph as JSON. */
 export const workflows = pgTable("workflows", {
   id: uuid("id").primaryKey().defaultRandom(),

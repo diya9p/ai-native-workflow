@@ -262,6 +262,19 @@ Providers retry deliveries. `deliveryId()` takes the provider's event id (`x-raz
 
 `runs.dedupe_key` plus a unique index on `(workflow_id, dedupe_key)`. Rows without a key (manual runs, replays) are not affected, since Postgres treats NULLs as distinct.
 
+## 12. Whose AI key pays
+
+`src/ai-access.ts` decides, per AI call, which key is used:
+
+- **The user's own key** for the call's provider, if they saved one under *AI keys and usage*. No limit; billed to them by the provider.
+- Otherwise **the server's key** (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`), counted against the user's free daily quota (`AI_FREE_DAILY_CALLS`, per UTC day).
+
+"The user" is whoever owns the work: the signed-in user for generation and evals, and the workflow's owner for runs (so webhook, schedule and MCP runs are charged to the owner). Workflows without an owner use the server keys without a quota.
+
+- **Quota:** one row per user per day in `free_ai_usage`. Taking a call is a single `INSERT ... ON CONFLICT DO UPDATE ... WHERE calls < limit`, so parallel steps can't push a user past the limit. Every call counts, including a generation retry. Over the limit, the call fails with a 429-style message that points to Settings; inside a run, that becomes the step's error.
+- **Keys at rest:** `user_api_keys` holds the key encrypted with AES-256-GCM (key = SHA-256 of `KEY_ENCRYPTION_SECRET`, random IV per key, auth tag checked on read) and its last four characters for display. The API never returns a key. A key saved under a different secret can't be decrypted and is treated as missing.
+- Generation prefers a provider the user has their own key for, so it doesn't spend free calls when it doesn't need to.
+
 ## Known limits (deliberate)
 
 - Retry waits hold a worker slot (capped at 5 minutes per wait). Very long backoffs would be better as delayed jobs.

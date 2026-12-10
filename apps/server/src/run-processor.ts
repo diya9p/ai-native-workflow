@@ -1,10 +1,11 @@
 import type { LlmClient, StepRecord } from "@anw/engine";
 import { createLlmClient, executeWorkflow, isSettledStep, secretsFromEnv, topologicalOrder } from "@anw/engine";
 import { eq, sql } from "drizzle-orm";
+import { AiAccess } from "./ai-access";
 import { config } from "./config";
 import type { Db } from "./db/client";
 import type { RunStepRow } from "./db/schema";
-import { runSteps, runs } from "./db/schema";
+import { runSteps, runs, workflows } from "./db/schema";
 import { publishRunEvent } from "./events";
 
 /** Integration credentials, read once from the environment (only the allowed names). */
@@ -36,8 +37,10 @@ export interface ProcessOptions {
    * next attempt resumes it, instead of failing it.
    */
   finalAttempt?: boolean;
-  /** Replaced in tests; defaults to a client built from the API keys in the environment. */
+  /** The platform's LLM client. Replaced in tests; defaults to one built from the API keys in the environment. */
   llm?: LlmClient;
+  /** Picks the workflow owner's own key or free quota for AI steps; built from `llm` when not given. */
+  ai?: AiAccess;
 }
 
 /**
@@ -107,6 +110,11 @@ export async function processRun(db: Db, runId: string, options: ProcessOptions 
     await publishRunEvent({ runId, kind: "step", status: step.status, nodeId: step.nodeId });
   };
 
+  // AI steps run on the workflow owner's own key, or on the free daily quota.
+  const ai = options.ai ?? new AiAccess(db, options.llm ?? defaultLlm);
+  const [owner] = await db.select({ id: workflows.ownerId }).from(workflows).where(eq(workflows.id, run.workflowId));
+  const llm = await ai.clientFor(owner?.id ?? null);
+
   const timeout = AbortSignal.timeout(config.runTimeoutMs);
   try {
     const result = await executeWorkflow(run.definition, {
@@ -116,7 +124,7 @@ export async function processRun(db: Db, runId: string, options: ProcessOptions 
       hooks: { onStepStart: saveStep, onStepFinish: saveStep },
       // Cancel wins over timeout when both fire, so it goes first.
       signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
-      services: { llm: options.llm ?? defaultLlm, secrets },
+      services: { llm, secrets },
     });
     // Roll up AI spend across every step, including ones from earlier attempts.
     const usages = result.steps.flatMap((s) => (s.usage ? [s.usage] : []));

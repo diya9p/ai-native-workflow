@@ -42,4 +42,16 @@ export const config = {
   /** LLM provider keys. Either is optional; AI nodes say which one is missing. */
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || undefined,
   openaiApiKey: process.env.OPENAI_API_KEY || undefined,
+  /**
+   * AI calls each user may make per UTC day on the keys above. Users who add
+   * their own key in Settings are not limited for that provider. 0 = no free use.
+   */
+  aiFreeDailyCalls: int("AI_FREE_DAILY_CALLS", 20),
+  /**
+   * Encrypts users' own API keys at rest. Required in production to let users
+   * save keys; changing it makes saved keys unreadable (users re-enter them).
+   */
+  keyEncryptionSecret:
+    process.env.KEY_ENCRYPTION_SECRET ||
+    (process.env.NODE_ENV === "production" ? undefined : "local-development-only-key-encryption-secret"),
 };

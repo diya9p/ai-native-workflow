@@ -51,6 +51,12 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
+      # Free AI calls per user per day on the keys above; users can add their own key in Settings.
+      - key: AI_FREE_DAILY_CALLS
+        value: "20"
+      # Encrypts users' own API keys. Generated once; changing it means users re-enter their keys.
+      - key: KEY_ENCRYPTION_SECRET
+        generateValue: true
       # WhatsApp via Twilio (optional)
       - key: TWILIO_ACCOUNT_SID
         sync: false
