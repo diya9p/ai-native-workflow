@@ -24,14 +24,26 @@ import {
   Zap,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { Logo } from "@/components/brand/Logo";
 import { HeroCanvas } from "@/components/landing/HeroCanvas";
 import { stagger, trackSpotlight, useReveal } from "@/lib/motion";
+import { smoothScrollTo } from "@/lib/smoothScroll";
 
 export default function LandingPage() {
   useReveal();
+
+  // In-page links (hero button, footer) glide to their section instead of jumping.
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const link = (e.target as Element).closest?.("a[href^='#'], a[href^='/#']");
+      const id = link?.getAttribute("href")?.split("#")[1];
+      if (id && smoothScrollTo(id)) e.preventDefault();
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
   return (
     <div className="page landing">
       <AppHeader variant="marketing" />

@@ -887,3 +887,129 @@ details summary { cursor: pointer; font-size: 13px; font-weight: 500; margin-bot
   .auth-aside { display: none; }
 }
 .auth-aside .hero-canvas { color: var(--text); }
+
+/* ============================================================
+   Landing polish: tighter spacing, mobile nav, phone layouts
+   ============================================================ */
+html { scroll-padding-top: 72px; }
+.scrolled .app-header { box-shadow: 0 6px 24px -12px rgb(0 0 0 / 25%); }
+.app-header { transition: box-shadow 0.25s var(--ease); }
+
+/* Tighter vertical rhythm */
+.landing .hero { padding: 56px 24px 48px; }
+.marquee-band { padding: 20px 0 24px; }
+.band-label { margin-bottom: 14px; }
+.section-lg { padding-top: 72px; scroll-margin-top: 72px; }
+.section-intro { margin-bottom: 32px; }
+.stats { margin-top: 72px; }
+.cta-band { margin-top: 72px; padding: 52px 28px; }
+.step { padding: 16px 20px; }
+.showcase-body { min-height: 0; }
+
+/* Footer sits right after the last section and ends the page with no empty band */
+.landing-footer { margin-top: 64px; }
+.footer-grid { padding-top: 36px !important; padding-bottom: 24px !important; }
+.footer-bottom { padding-top: 14px !important; padding-bottom: 16px !important; }
+.landing main { display: block; }
+.page.landing { min-height: 0; }
+
+/* Faster integrations strip */
+.marquee-track { animation-duration: 20s; }
+
+/* Nav links: hover and the section in view */
+.marketing-links a { position: relative; }
+.marketing-links a.active { color: var(--text); }
+.marketing-links a::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 1px; height: 2px; border-radius: 2px; background: var(--accent); transform: scaleX(0); transition: transform 0.25s var(--ease); }
+.marketing-links a.active::after, .marketing-links a:hover::after { transform: scaleX(1); }
+
+/* Mobile menu */
+.menu-button { display: none; place-items: center; width: 38px; height: 38px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); cursor: pointer; }
+.mobile-menu { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: var(--shadow-lg); padding: 8px 16px 16px; display: grid; gap: 8px;
+  opacity: 0; transform: translateY(-8px); pointer-events: none; transition: opacity 0.2s var(--ease), transform 0.25s var(--ease); }
+.mobile-menu.open { opacity: 1; transform: none; pointer-events: auto; }
+.mobile-links { display: grid; }
+.mobile-links a { padding: 13px 6px; border-bottom: 1px solid var(--border); text-decoration: none; color: var(--text); font-size: 16px; font-weight: 550; }
+.mobile-links a.active { color: var(--accent); }
+.mobile-menu-foot { display: flex; align-items: center; justify-content: space-between; padding-top: 6px; }
+.menu-scrim { position: fixed; inset: 0; top: 56px; z-index: 15; background: rgb(0 0 0 / 25%); animation: fade-in 0.2s; }
+.app-header { z-index: 40; }
+.app-header-inner { position: relative; }
+@media (min-width: 901px) { .mobile-menu, .menu-scrim { display: none; } }
+
+@media (max-width: 900px) {
+  .menu-button { display: grid; }
+  .nav-desktop-only { display: none !important; }
+  .app-header-inner { gap: 12px; padding: 0 16px; }
+  .header-cta { gap: 8px; }
+  .header-cta .btn { height: 38px; }
+}
+
+/* Phones */
+@media (max-width: 640px) {
+  .home { padding-left: 16px; padding-right: 16px; }
+  .landing .hero { padding: 36px 16px 32px; gap: 28px; }
+  .hero h1 { font-size: clamp(32px, 9.5vw, 44px); }
+  .lede { font-size: 15.5px; margin: 14px 0 20px; }
+  .hero-ctas .btn { flex: 1 1 auto; }
+  .feature-row { gap: 6px 14px; font-size: 12.5px; }
+  .hero-canvas { width: 100%; }
+  .mini-node { width: 44%; padding: 6px 8px 6px 6px; gap: 6px; border-radius: 10px; }
+  .mini-node b { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini-node i { font-size: 10px; }
+  .mini-icon { width: 22px; height: 22px; border-radius: 6px; }
+  .mini-icon svg { width: 12px; height: 12px; }
+  .mini-badge { font-size: 9px; top: -8px; }
+  .hero-run { font-size: 10px; padding: 4px 7px; }
+
+  .marquee-item { font-size: 13px; padding: 8px 12px 8px 8px; }
+  .marquee-icon { width: 26px; height: 26px; }
+
+  .section-lg { padding-top: 52px; }
+  .section-intro { margin-bottom: 24px; }
+  .section-intro h2 { font-size: 27px; }
+  .section-intro p { font-size: 15px; }
+  .bento { gap: 10px; }
+  .bento-card { padding: 18px; border-radius: 16px; }
+  .typing { font-size: 11.5px; }
+  .steps { gap: 4px; }
+
+  .window-bar { flex-wrap: wrap; gap: 8px 12px; }
+  .showcase-tabs { margin-left: 0; width: 100%; }
+  .showcase-tabs button { flex: 1; padding: 6px 4px; }
+  .showcase-body { padding: 12px; }
+  .mock-row { flex-wrap: wrap; gap: 4px 8px; padding: 10px 12px; }
+  .mock-type { display: none; }
+  .mock-ms { font-size: 11px; }
+  .eval-history.big { gap: 4px; }
+  .eval-history.big .eval-bar { width: auto; flex: 1; }
+  .check-list li { flex-wrap: wrap; }
+
+  .usecases { gap: 10px; }
+  .usecase { padding: 18px; }
+  .stats { margin-top: 52px; }
+  .stat { padding: 18px 16px; }
+  .stat strong { font-size: 30px; }
+  .stat span { font-size: 12.5px; }
+  .faq-item summary { padding: 15px 16px; font-size: 14.5px; }
+  .faq-item p { padding: 0 16px 15px; font-size: 14px; }
+  .cta-band { margin-top: 52px; padding: 40px 20px; border-radius: 20px; }
+  .landing-footer { margin-top: 48px; }
+  .footer-grid { grid-template-columns: 1fr 1fr; gap: 24px; padding-top: 28px !important; }
+  .footer-brand { grid-column: 1 / -1; }
+
+  /* App pages on phones */
+  .dash-head h1 { font-size: 24px; }
+  .dash-create { flex-wrap: wrap; flex-basis: 100%; }
+  .dash-create .input-wrap { flex-basis: 100%; }
+  .dash-create .btn { flex: 1; }
+  .template-grid, .wf-grid { grid-template-columns: 1fr; }
+  .auth-main { padding: 16px; }
+  .auth-card { padding: 28px 0; }
+  .auth-card h1 { font-size: 26px; }
+}
+
+@media (max-width: 360px) {
+  .header-cta .btn.primary { padding: 0 10px; font-size: 12.5px; }
+  .header-cta .btn.primary svg { display: none; }
+  .logo-word { font-size: 15px; }
+}
