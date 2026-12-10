@@ -435,7 +435,7 @@ const FAQ: Array<[string, string]> = [
 ];
 
 const FOOTER: Array<[string, Array<[string, string]>]> = [
-  ["Product", [["Features", "/#features"], ["How it works", "/#how"], ["Integrations", "/#integrations"], ["FAQ", "/#faq"]]],
+  ["Product", [["Integrations", "/#integrations"], ["Features", "/#features"], ["How it works", "/#how"], ["FAQ", "/#faq"]]],
   ["Account", [["Log in", "/login"], ["Sign up", "/signup"], ["Workflows", "/workflows"]]],
   ["Build", [["Templates", "/workflows#templates"], ["Node catalog", "/#features"]]],
 ];
