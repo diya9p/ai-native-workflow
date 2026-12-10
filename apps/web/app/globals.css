@@ -914,7 +914,10 @@ html { scroll-padding-top: 72px; }
 .page.landing { min-height: 0; }
 
 /* Faster integrations strip */
-.marquee-track { animation-duration: 20s; }
+.marquee-track { animation-duration: 40s; } /* twice the items, same speed as before */
+/* Space after every item (not a flex gap) so shifting by exactly half lines up with no jump */
+.marquee .marquee-track { gap: 0; }
+.marquee .marquee-item { margin-right: 14px; }
 
 /* Nav links: hover and the section in view */
 .marketing-links a { position: relative; }
