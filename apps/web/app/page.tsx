@@ -86,7 +86,9 @@ export default function LandingPage() {
           <p className="band-label">Connects to the tools your business already runs on</p>
           <div className="marquee">
             <div className="marquee-track">
-              {[...INTEGRATIONS, ...INTEGRATIONS].map(([Icon, label, color], i) => (
+              {/* Four copies: each half of the track is wider than any screen, so the
+                  loop (shift by half) never shows an empty stretch. */}
+              {[...INTEGRATIONS, ...INTEGRATIONS, ...INTEGRATIONS, ...INTEGRATIONS].map(([Icon, label, color], i) => (
                 <span key={i} className="marquee-item" aria-hidden={i >= INTEGRATIONS.length}>
                   <span className="marquee-icon" style={{ background: color }}><Icon size={15} /></span>
                   {label}
@@ -433,7 +435,7 @@ const FAQ: Array<[string, string]> = [
 ];
 
 const FOOTER: Array<[string, Array<[string, string]>]> = [
-  ["Product", [["Features", "/#features"], ["How it works", "/#how"], ["Integrations", "/#integrations"], ["FAQ", "/#faq"]]],
+  ["Product", [["Integrations", "/#integrations"], ["Features", "/#features"], ["How it works", "/#how"], ["FAQ", "/#faq"]]],
   ["Account", [["Log in", "/login"], ["Sign up", "/signup"], ["Workflows", "/workflows"]]],
   ["Build", [["Templates", "/workflows#templates"], ["Node catalog", "/#features"]]],
 ];

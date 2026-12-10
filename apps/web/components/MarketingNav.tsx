@@ -9,9 +9,9 @@ import { useAuth } from "./AuthProvider";
 import { ThemeToggle } from "./ThemeToggle";
 
 const LINKS = [
+  ["Integrations", "integrations"],
   ["Features", "features"],
   ["How it works", "how"],
-  ["Integrations", "integrations"],
   ["FAQ", "faq"],
 ] as const;
 
