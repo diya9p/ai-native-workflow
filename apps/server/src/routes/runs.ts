@@ -60,7 +60,8 @@ export async function runRoutes(app: FastifyInstance, { db }: { db: Db }) {
 
   /**
    * Server-sent events for one run. Each message says that the run or one
-   * of its steps changed; the client then re-reads GET /api/runs/:id. SSE
+   * of its steps changed (starting with a snapshot of the current state);
+   * the client then re-reads GET /api/runs/:id. SSE
    * (not WebSockets) because updates only flow server -> browser, it works
    * over plain HTTP, and EventSource reconnects on its own.
    */
@@ -80,9 +81,17 @@ export async function runRoutes(app: FastifyInstance, { db }: { db: Db }) {
       "x-accel-buffering": "no",
     });
     const send = (data: unknown) => res.write(`data: ${JSON.stringify(data)}\n\n`);
-    send({ runId: id, kind: "run", status: run.status });
-
+    // Subscribe before reading the snapshot, so no change falls in between.
     const unsubscribe = onRunEvent(id, send);
+    send({ runId: id, kind: "run", status: run.status });
+    // Also send where each step is now, so a client that connects after a
+    // step started still sees it.
+    const steps = await db
+      .select({ nodeId: runSteps.nodeId, status: runSteps.status })
+      .from(runSteps)
+      .where(eq(runSteps.runId, id));
+    for (const step of steps) send({ runId: id, kind: "step", status: step.status, nodeId: step.nodeId });
+
     // A comment line every 15 s keeps proxies from closing an idle stream.
     const heartbeat = setInterval(() => res.write(": ping\n\n"), 15_000);
     req.raw.on("close", () => {

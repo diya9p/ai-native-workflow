@@ -1,15 +1,8 @@
 import Link from "next/link";
 import { Logo } from "./brand/Logo";
-import { HeaderCta } from "./HeaderCta";
+import { MarketingNav } from "./MarketingNav";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
-
-const MARKETING_LINKS = [
-  ["Features", "/#features"],
-  ["How it works", "/#how"],
-  ["Integrations", "/#integrations"],
-  ["FAQ", "/#faq"],
-] as const;
 
 /** Top bar. "marketing" is the public landing page; "app" is the signed-in product. */
 export function AppHeader({ variant = "marketing" }: { variant?: "marketing" | "app" }) {
@@ -19,22 +12,18 @@ export function AppHeader({ variant = "marketing" }: { variant?: "marketing" | "
         <Link href={variant === "app" ? "/workflows" : "/"} className="logo-link" aria-label="FlowForge home">
           <Logo />
         </Link>
-        <nav className="app-nav">
-          {variant === "app" ? (
-            <>
+        {variant === "app" ? (
+          <>
+            <nav className="app-nav">
               <Link href="/workflows">Workflows</Link>
               <a href="#templates">Templates</a>
-            </>
-          ) : (
-            MARKETING_LINKS.map(([label, href]) => <a key={href} href={href}>{label}</a>)
-          )}
-        </nav>
-        <div className="spacer" />
-        <ThemeToggle />
-        {variant === "app" ? (
-          <UserMenu />
+            </nav>
+            <div className="spacer" />
+            <ThemeToggle />
+            <UserMenu />
+          </>
         ) : (
-          <HeaderCta />
+          <MarketingNav />
         )}
       </div>
     </header>

@@ -179,8 +179,13 @@ describe.skipIf(!enabled)("reliability (integration)", async () => {
       }
     })();
 
-    await waitForRun(runId, ["running"]);
-    await new Promise((r) => setTimeout(r, 300)); // let the slow step start
+    // Cancel only once the slow step has really started; a fixed sleep raced
+    // the worker on slow machines and cancelled before the step began.
+    for (let i = 0; i < 100; i++) {
+      const current = (await app.inject({ method: "GET", url: `/api/runs/${runId}` })).json();
+      if (current.steps?.some((s: { nodeId: string; status: string }) => s.nodeId === "slow" && s.status === "running")) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
     const cancel = await app.inject({ method: "POST", url: `/api/runs/${runId}/cancel` });
     expect(cancel.statusCode).toBe(202);
     const run = await waitForRun(runId, ["cancelled", "success", "failed"]);
