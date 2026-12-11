@@ -1,3 +1,5 @@
+import { llmKeysFromEnv } from "@anw/engine";
+
 /**
  * All configuration comes from environment variables (see .env.example).
  * Secrets such as API keys are never hard-coded or committed.
@@ -39,9 +41,12 @@ export const config = {
   allowSignups: process.env.ALLOW_SIGNUPS !== "false",
   /** Run the queue worker inside the API process (one-service hosting, e.g. a free plan). */
   embeddedWorker: process.env.EMBEDDED_WORKER === "true",
-  /** LLM provider keys. Either is optional; AI nodes say which one is missing. */
-  anthropicApiKey: process.env.ANTHROPIC_API_KEY || undefined,
-  openaiApiKey: process.env.OPENAI_API_KEY || undefined,
+  /**
+   * AI provider keys: ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY,
+   * GROQ_API_KEY, MOONSHOT_API_KEY, OPENROUTER_API_KEY. All optional; AI steps
+   * say which one is missing.
+   */
+  llmKeys: llmKeysFromEnv(process.env),
   /**
    * AI calls each user may make per UTC day on the keys above. Users who add
    * their own key in Settings are not limited for that provider. 0 = no free use.

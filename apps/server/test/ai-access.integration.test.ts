@@ -2,14 +2,17 @@
  * Own API keys and the free daily AI quota, against real Postgres and Redis.
  * Runs only when RUN_INTEGRATION=1.
  */
-import type { ChatRequest, LlmClient } from "@anw/engine";
+import type { ChatRequest, LlmClient, LlmKeys } from "@anw/engine";
+import { PROVIDERS } from "@anw/engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { signInAs } from "./helpers";
 
 const enabled = process.env.RUN_INTEGRATION === "1";
 
 /** Answers with which key paid for the call: "platform" or the user's own key. */
-function fakeClient(paidBy: string, providers = { anthropic: true, openai: true }): LlmClient {
+const allProviders = Object.fromEntries(PROVIDERS.map((p) => [p, true]));
+
+function fakeClient(paidBy: string, providers: Record<string, boolean> = allProviders): LlmClient {
   return {
     available: () => providers,
     async chat(req: ChatRequest) {
@@ -42,8 +45,8 @@ describe.skipIf(!enabled)("own API keys and free quota (integration)", async () 
   const { eq } = await import("drizzle-orm");
 
   const platform = fakeClient("platform");
-  const makeClient = (keys: { anthropicApiKey?: string; openaiApiKey?: string }) =>
-    fakeClient(`own:${keys.openaiApiKey ?? keys.anthropicApiKey}`, { anthropic: !!keys.anthropicApiKey, openai: !!keys.openaiApiKey });
+  const makeClient = (keys: LlmKeys) =>
+    fakeClient(`own:${Object.values(keys).join(",")}`, Object.fromEntries(PROVIDERS.map((p) => [p, !!keys[p]])));
   const options = { freeDailyCalls: 2, makeClient, encryptionSecret: "test-secret" };
 
   let app: Awaited<ReturnType<typeof buildApp>>;
@@ -71,7 +74,7 @@ describe.skipIf(!enabled)("own API keys and free quota (integration)", async () 
 
     const after = (await app.inject({ method: "GET", url: "/api/me/ai" })).json();
     expect(after.free).toMatchObject({ used: 2, remaining: 0 });
-    expect(after.available).toEqual({ anthropic: false, openai: false });
+    expect(Object.values(after.available).every((v) => v === false)).toBe(true);
 
     const gen = await app.inject({ method: "POST", url: "/api/ai/generate-workflow", payload: { description: "Send me a WhatsApp when a payment arrives" } });
     expect(gen.statusCode).toBe(429);
@@ -86,7 +89,7 @@ describe.skipIf(!enabled)("own API keys and free quota (integration)", async () 
     const saved = await app.inject({ method: "PUT", url: "/api/me/ai-keys/openai", payload: { key } });
     expect(saved.statusCode).toBe(200);
     expect(saved.json().ownKeys.openai.last4).toBe("1234");
-    expect(saved.json().available).toEqual({ anthropic: false, openai: true });
+    expect(saved.json().available).toMatchObject({ anthropic: false, openai: true, gemini: false });
     expect(saved.body).not.toContain(key);
 
     const [row] = await db.select().from(userApiKeys).where(eq(userApiKeys.userId, userId));
@@ -104,6 +107,22 @@ describe.skipIf(!enabled)("own API keys and free quota (integration)", async () 
     const removed = await app.inject({ method: "DELETE", url: "/api/me/ai-keys/openai" });
     expect(removed.json().ownKeys).toEqual({});
     expect(await db.select().from(userApiKeys).where(eq(userApiKeys.userId, userId))).toHaveLength(0);
+  });
+
+  it("works the same for the free providers, and prefers the user's own key for new AI steps", async () => {
+    const key = "gsk_test_own_groq_key_5678";
+    const saved = await app.inject({ method: "PUT", url: "/api/me/ai-keys/groq", payload: { key } });
+    expect(saved.json().ownKeys.groq.last4).toBe("5678");
+
+    const providers = (await app.inject({ method: "GET", url: "/api/ai/providers" })).json();
+    expect(providers.defaultModel).toBe("groq:openai/gpt-oss-120b");
+    expect(providers.providers).toMatchObject({ groq: true, gemini: false });
+
+    const llm = await new AiAccess(db, platform, options).clientFor(userId);
+    expect((await llm.chat(ask("groq:llama-3.3-70b-versatile"))).text).toBe(`own:${key}`);
+    expect((await app.inject({ method: "PUT", url: "/api/me/ai-keys/mistral", payload: { key } })).statusCode).toBe(400);
+
+    await app.inject({ method: "DELETE", url: "/api/me/ai-keys/groq" });
   });
 
   it("runs AI steps on the workflow owner's quota", async () => {

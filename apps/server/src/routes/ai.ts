@@ -2,7 +2,7 @@ import { generateWorkflow, MODELS } from "@anw/engine";
 import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { PROVIDERS, QuotaExceededError, type AiAccess } from "../ai-access";
+import { AiAccess, PROVIDERS, QuotaExceededError } from "../ai-access";
 import { currentUser } from "../auth";
 import type { Db } from "../db/client";
 import { runSteps, runs, workflows } from "../db/schema";
@@ -35,7 +35,13 @@ export async function aiRoutes(app: FastifyInstance, { db, ai }: { db: Db; ai: A
   /** Which providers this user can call (own key or free quota), so the editor can mark unusable models. */
   app.get("/api/ai/providers", async (req) => {
     const status = await ai.status(currentUser(req).id);
-    return { providers: status.available, models: MODELS, free: status.free, ownKeys: status.ownKeys };
+    return {
+      providers: status.available,
+      models: MODELS,
+      free: status.free,
+      ownKeys: status.ownKeys,
+      defaultModel: AiAccess.preferredModel(status) ?? null,
+    };
   });
 
   /** The signed-in user's AI setup: own keys (last four characters only) and today's free quota. */
@@ -60,19 +66,18 @@ export async function aiRoutes(app: FastifyInstance, { db, ai }: { db: Db; ai: A
   /** Text to workflow. Returns a draft graph; nothing is saved until the user saves it. */
   app.post("/api/ai/generate-workflow", async (req, reply) => {
     const body = generateBody.parse(req.body);
-    const llm = await ai.clientFor(currentUser(req).id);
-    const available = llm.available();
-    if (!available.anthropic && !available.openai) {
-      const status = await ai.status(currentUser(req).id);
-      if ((status.platform.anthropic || status.platform.openai) && status.free.remaining === 0) {
+    const user = currentUser(req);
+    const llm = await ai.clientFor(user.id);
+    const status = await ai.status(user.id);
+    const preferred = AiAccess.preferredModel(status);
+    if (!preferred) {
+      const platformKeys = PROVIDERS.some((p) => status.platform[p]);
+      if (platformKeys && status.free.remaining === 0) {
         return reply.code(429).send({ error: new QuotaExceededError(status.free.limit).message, code: "quota" });
       }
-      return reply.code(400).send({ error: "No AI key is set up yet. Add your own OpenAI or Anthropic key in Settings.", code: "no_key" });
+      return reply.code(400).send({ error: "No AI key is set up yet. Add your own key (Gemini, Groq, OpenRouter and others) in Settings.", code: "no_key" });
     }
-    // Prefer a provider the user has their own key for, so generating doesn't use up free calls.
-    const own = (await ai.status(currentUser(req).id)).ownKeys;
-    const useOpenai = own.openai && !own.anthropic ? true : !available.anthropic;
-    const model = body.model ?? (useOpenai ? "openai:gpt-6.2-sol" : undefined);
+    const model = body.model ?? preferred;
     try {
       return await generateWorkflow(llm, body.description, { model });
     } catch (err) {

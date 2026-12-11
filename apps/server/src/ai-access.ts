@@ -1,19 +1,19 @@
-import type { LlmClient, Provider } from "@anw/engine";
-import { createLlmClient, parseModelRef } from "@anw/engine";
+import type { LlmClient, LlmKeys, Provider } from "@anw/engine";
+import { createLlmClient, parseModelRef, PROVIDER_INFO, PROVIDERS } from "@anw/engine";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { config } from "./config";
 import type { Db } from "./db/client";
 import { freeAiUsage, userApiKeys } from "./db/schema";
 
-export const PROVIDERS = ["anthropic", "openai"] as const;
+export { PROVIDERS };
 
 /** Thrown when a user has used up the free daily AI calls on the platform's keys. */
 export class QuotaExceededError extends Error {
   statusCode = 429;
   constructor(limit: number) {
     super(
-      `You've used today's ${limit} free AI calls. Add your own OpenAI or Anthropic key in Settings to keep going, or try again after midnight UTC.`,
+      `You've used today's ${limit} free AI calls. Add your own AI key (Gemini, Groq, OpenRouter and others) in Settings to keep going, or try again after midnight UTC.`,
     );
   }
 }
@@ -34,7 +34,7 @@ export interface AiAccessOptions {
   /** Calls per user per UTC day on the platform's keys. */
   freeDailyCalls?: number;
   /** Builds a client from a user's own keys. Replaced in tests. */
-  makeClient?: (keys: { anthropicApiKey?: string; openaiApiKey?: string }) => LlmClient;
+  makeClient?: (keys: LlmKeys) => LlmClient;
   encryptionSecret?: string;
 }
 
@@ -158,7 +158,7 @@ export class AiAccess {
   async clientFor(userId: string | null): Promise<LlmClient> {
     if (!userId) return this.platform;
     const { keys } = await this.ownKeys(userId);
-    const own = Object.keys(keys).length ? this.makeClient({ anthropicApiKey: keys.anthropic, openaiApiKey: keys.openai }) : undefined;
+    const own = Object.keys(keys).length ? this.makeClient(keys) : undefined;
     const platform = this.platform;
     const quotaOpen = this.freeDailyCalls > 0;
     return {
@@ -170,7 +170,7 @@ export class AiAccess {
         const { provider } = parseModelRef(req.model);
         if (own && keys[provider]) return own.chat(req);
         if (!platform.available()[provider]) {
-          throw new Error(`No ${provider === "openai" ? "OpenAI" : "Anthropic"} key is set up. Add your own key in Settings to use this model.`);
+          throw new Error(`No ${PROVIDER_INFO[provider].label} key is set up. Add your own key in Settings to use this model.`);
         }
         await this.takeFreeCall(userId);
         return platform.chat(req);
@@ -178,17 +178,27 @@ export class AiAccess {
     };
   }
 
+  /**
+   * The model to use when nothing is picked (workflow generation, new AI
+   * steps): a provider the user has their own key for first, so it doesn't
+   * spend free calls, then any provider the server has a key for.
+   */
+  static preferredModel(status: AiStatus): string | undefined {
+    const own = PROVIDERS.find((p) => status.ownKeys[p]);
+    const usable = own ?? PROVIDERS.find((p) => status.available[p]);
+    return usable ? PROVIDER_INFO[usable].defaultModel : undefined;
+  }
+
   async status(userId: string): Promise<AiStatus> {
     const [{ rows, keys }, used] = await Promise.all([this.ownKeys(userId), this.usedToday(userId)]);
     const p = this.platform.available();
     const limit = this.freeDailyCalls;
     const remaining = Math.max(0, limit - used);
-    const platform = { anthropic: !!p.anthropic, openai: !!p.openai };
+    const platform = Object.fromEntries(PROVIDERS.map((name) => [name, !!p[name]])) as Record<Provider, boolean>;
     return {
-      available: {
-        anthropic: !!keys.anthropic || (platform.anthropic && remaining > 0),
-        openai: !!keys.openai || (platform.openai && remaining > 0),
-      },
+      available: Object.fromEntries(
+        PROVIDERS.map((name) => [name, !!keys[name] || (platform[name] && remaining > 0)]),
+      ) as Record<Provider, boolean>,
       ownKeys: Object.fromEntries(
         rows.filter((r) => keys[r.provider]).map((r) => [r.provider, { last4: r.last4, updatedAt: r.updatedAt.toISOString() }]),
       ),

@@ -1,4 +1,4 @@
-import type { EvalCaseResult, EvalCheck, Json, LlmUsage, StepStatus, WorkflowDefinition, WorkflowNode } from "@anw/engine";
+import type { EvalCaseResult, EvalCheck, Json, LlmUsage, Provider, StepStatus, WorkflowDefinition, WorkflowNode } from "@anw/engine";
 import { sql } from "drizzle-orm";
 import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
@@ -54,7 +54,7 @@ export const userApiKeys = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<"anthropic" | "openai">().notNull(),
+    provider: text("provider").$type<Provider>().notNull(),
     keyCipher: text("key_cipher").notNull(),
     last4: text("last4").notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

@@ -266,7 +266,7 @@ Providers retry deliveries. `deliveryId()` takes the provider's event id (`x-raz
 
 `src/ai-access.ts` decides, per AI call, which key is used:
 
-- **The user's own key** for the call's provider, if they saved one under *AI keys and usage*. No limit; billed to them by the provider.
+- **The user's own key** for the call's provider (any of the six in section 13), if they saved one under *AI keys and usage*. No limit; billed to them by the provider.
 - Otherwise **the server's key** (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`), counted against the user's free daily quota (`AI_FREE_DAILY_CALLS`, per UTC day).
 
 "The user" is whoever owns the work: the signed-in user for generation and evals, and the workflow's owner for runs (so webhook, schedule and MCP runs are charged to the owner). Workflows without an owner use the server keys without a quota.
@@ -274,6 +274,14 @@ Providers retry deliveries. `deliveryId()` takes the provider's event id (`x-raz
 - **Quota:** one row per user per day in `free_ai_usage`. Taking a call is a single `INSERT ... ON CONFLICT DO UPDATE ... WHERE calls < limit`, so parallel steps can't push a user past the limit. Every call counts, including a generation retry. Over the limit, the call fails with a 429-style message that points to Settings; inside a run, that becomes the step's error.
 - **Keys at rest:** `user_api_keys` holds the key encrypted with AES-256-GCM (key = SHA-256 of `KEY_ENCRYPTION_SECRET`, random IV per key, auth tag checked on read) and its last four characters for display. The API never returns a key. A key saved under a different secret can't be decrypted and is treated as missing.
 - Generation prefers a provider the user has their own key for, so it doesn't spend free calls when it doesn't need to.
+
+## 13. AI providers
+
+Six providers: Anthropic, OpenAI, Google Gemini, Groq, Kimi (Moonshot) and OpenRouter. `PROVIDER_INFO` in `packages/engine/src/llm/models.ts` is the single list: label, env var, where to get a key, whether there's a free tier, and the default model.
+
+- Anthropic has its own adapter. The other five all speak OpenAI's Chat Completions format, so `openai.ts` serves them all with a different `baseURL`. Small differences live in `PROVIDER_INFO`, such as which name the max-tokens setting uses.
+- A model is stored as `provider:model id`, for example `groq:openai/gpt-oss-120b` or `openrouter:openrouter/free`. The split is at the first colon, so ids with slashes or colons work. The picker lists common models; any other id can be typed in. Models without a published list price show no cost estimate.
+- Defaults follow what the user can run. `AiAccess.preferredModel` picks a provider the user has their own key for first, then one the server has a key for. That model is used for generation, for new AI steps added on the canvas, and for templates whose model's provider isn't set up.
 
 ## Known limits (deliberate)
 

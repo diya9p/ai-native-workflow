@@ -17,7 +17,10 @@ interface Props {
 }
 
 const pct = (r: { passed: number; total: number }) => (r.total ? Math.round((r.passed / r.total) * 100) : 0);
-const modelOf = (r: EvalRunSummary) => String(r.node.params.model ?? "").split(":")[1] ?? "";
+const modelOf = (r: EvalRunSummary) => {
+  const ref = String(r.node.params.model ?? "");
+  return ref.slice(ref.indexOf(":") + 1);
+};
 
 /**
  * Evals for the selected AI step: test cases, a Run button, and the history

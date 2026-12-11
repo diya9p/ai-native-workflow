@@ -1,5 +1,5 @@
 // Type-only import: nothing from the engine's runtime (e.g. node:vm) reaches the browser.
-import type { EvalCaseResult, EvalCheck, Json, LlmUsage, ModelInfo, StepStatus, WorkflowDefinition, WorkflowNode } from "@anw/engine";
+import type { EvalCaseResult, EvalCheck, Json, LlmUsage, ModelInfo, Provider, StepStatus, WorkflowDefinition, WorkflowNode } from "@anw/engine";
 
 declare global {
   interface Window {
@@ -234,7 +234,7 @@ export const api = {
   mcpUrl: () => `${apiUrl()}/mcp`,
   generateWorkflow: (description: string) =>
     request<GeneratedWorkflow>("/api/ai/generate-workflow", { method: "POST", body: JSON.stringify({ description }) }),
-  providers: () => request<{ providers: Record<string, boolean>; models: ModelInfo[] }>("/api/ai/providers"),
+  providers: () => request<AiProviders>("/api/ai/providers"),
   aiStatus: () => request<AiStatus>("/api/me/ai"),
   saveAiKey: (provider: AiProvider, key: string) =>
     request<AiStatus>(`/api/me/ai-keys/${provider}`, { method: "PUT", body: JSON.stringify({ key }) }),
@@ -243,7 +243,17 @@ export const api = {
   webhookUrl: (id: string) => `${apiUrl()}/webhooks/${id}`,
 };
 
-export type AiProvider = "anthropic" | "openai";
+export type AiProvider = Provider;
+
+/** What /api/ai/providers reports for the signed-in user. */
+export interface AiProviders {
+  providers: Record<AiProvider, boolean>;
+  models: ModelInfo[];
+  free: AiStatus["free"];
+  ownKeys: AiStatus["ownKeys"];
+  /** Model to use when none is picked, or null when no provider is usable. */
+  defaultModel: string | null;
+}
 
 /** Whose key pays for AI calls: the user's own, or the free daily quota on the platform's keys. */
 export interface AiStatus {

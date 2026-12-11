@@ -10,7 +10,7 @@ import { publishRunEvent } from "./events";
 
 /** Integration credentials, read once from the environment (only the allowed names). */
 const secrets = secretsFromEnv(process.env);
-const defaultLlm = createLlmClient({ anthropicApiKey: config.anthropicApiKey, openaiApiKey: config.openaiApiKey });
+const defaultLlm = createLlmClient(config.llmKeys);
 
 function toStepRecord(row: RunStepRow): StepRecord {
   return {

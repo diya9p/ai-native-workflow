@@ -32,7 +32,7 @@ export function catalogForPrompt(): string {
   }).join("\n");
 }
 
-export function generationSystemPrompt(): string {
+export function generationSystemPrompt(model: string = DEFAULT_MODEL): string {
   return `You design workflows for a visual automation tool. A workflow is a directed acyclic graph of nodes.
 
 Available node types:
@@ -45,7 +45,7 @@ Rules:
 - A webhook trigger's output looks like { method, headers, query, body }.
 - logic.condition and human.approval have two outputs; set sourceHandle on their outgoing edges ("true"/"false" or "approved"/"rejected"). Other nodes use "main".
 - Node names must be unique and short (they appear on the canvas).
-- AI nodes (ai.llm, ai.agent) use model "${DEFAULT_MODEL}" unless the user names another.
+- AI nodes (ai.llm, ai.agent) use model "${model}" unless the user names another.
 
 Reply with JSON only, in this shape:
 {"name": "short workflow name", "nodes": [{"id": "n1", "type": "...", "name": "...", "params": {...}}], "edges": [{"source": "n1", "target": "n2", "sourceHandle": "main"}]}`;
@@ -90,7 +90,7 @@ export async function generateWorkflow(
   let best: GeneratedWorkflow | undefined;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const res = await llm.chat({ model, system: generationSystemPrompt(), messages, maxTokens: 8_000 });
+    const res = await llm.chat({ model, system: generationSystemPrompt(model), messages, maxTokens: 8_000 });
     usage = addUsage(usage, res.usage);
 
     let issues: string[];
