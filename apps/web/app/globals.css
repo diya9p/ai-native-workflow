@@ -914,7 +914,6 @@ html { scroll-padding-top: 72px; }
 .page.landing { min-height: 0; }
 
 /* Faster integrations strip */
-.marquee-track { animation-duration: 40s; } /* twice the items, same speed as before */
 /* Space after every item (not a flex gap) so shifting by exactly half lines up with no jump */
 .marquee .marquee-track { gap: 0; }
 .marquee .marquee-item { margin-right: 14px; }
@@ -1063,3 +1062,9 @@ html { scroll-padding-top: 72px; }
 .model-warn a, .linklike { color: var(--accent); }
 .linklike { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; }
 .field optgroup { font-weight: 600; }
+
+/* Integrations strip: a real horizontal scroller, moved by IntegrationStrip.tsx */
+.marquee { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; cursor: grab; touch-action: pan-x pan-y; }
+.marquee::-webkit-scrollbar { display: none; }
+.marquee.dragging { cursor: grabbing; user-select: none; }
+.marquee .marquee-track { animation: none; }
