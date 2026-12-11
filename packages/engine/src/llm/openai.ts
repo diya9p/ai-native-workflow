@@ -4,9 +4,16 @@ import type { ChatRequest, ChatResponse, ToolCall } from "./types";
 
 type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
-/** OpenAI adapter (official SDK, Chat Completions with function tools). */
-export function openaiChat(apiKey: string) {
-  const client = new OpenAI({ apiKey });
+/**
+ * Chat Completions adapter (official OpenAI SDK, function tools). Also used for
+ * Gemini, Groq, Kimi and OpenRouter through their OpenAI-compatible endpoints.
+ */
+export function openaiChat(
+  apiKey: string,
+  options: { baseURL?: string; maxTokensParam?: "max_tokens" | "max_completion_tokens"; headers?: Record<string, string> } = {},
+) {
+  const client = new OpenAI({ apiKey, baseURL: options.baseURL, defaultHeaders: options.headers });
+  const maxTokensParam = options.maxTokensParam ?? "max_completion_tokens";
 
   return async (modelRef: string, modelId: string, req: ChatRequest): Promise<ChatResponse> => {
     const messages: Msg[] = [];
@@ -35,7 +42,7 @@ export function openaiChat(apiKey: string) {
     const completion = await client.chat.completions.create({
       model: modelId,
       messages,
-      max_completion_tokens: req.maxTokens ?? 16_000,
+      [maxTokensParam]: req.maxTokens ?? 16_000,
       ...(req.tools?.length
         ? { tools: req.tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.parameters } })) }
         : {}),

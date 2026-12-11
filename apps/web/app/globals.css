@@ -1053,3 +1053,13 @@ html { scroll-padding-top: 72px; }
   .quota-reset { margin-left: 0; width: 100%; }
   .key-form { flex-direction: column; }
 }
+.settings-icon.provider-gemini { background: color-mix(in srgb, #4285f4 16%, transparent); color: #4285f4; }
+.settings-icon.provider-groq { background: color-mix(in srgb, #f55036 16%, transparent); color: #f55036; }
+.settings-icon.provider-kimi { background: color-mix(in srgb, #6366f1 16%, transparent); color: #818cf8; }
+.settings-icon.provider-openrouter { background: color-mix(in srgb, #64748b 18%, transparent); color: var(--text-2); }
+.free-pill { margin-left: 6px; vertical-align: 2px; background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.key-grid { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
+.model-warn { color: var(--warn); }
+.model-warn a, .linklike { color: var(--accent); }
+.linklike { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; }
+.field optgroup { font-weight: 600; }

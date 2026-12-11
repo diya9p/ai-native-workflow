@@ -22,7 +22,11 @@ import {
   Sparkles,
   Webhook,
   Zap,
+  Gem,
+  Moon,
+  Route,
 } from "lucide-react";
+import { PROVIDERS } from "@anw/engine/models";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
@@ -175,7 +179,7 @@ export default function LandingPage() {
             {[
               [String(NODE_SPECS.length), "building blocks, from webhooks to AI agents"],
               [String(WORKFLOW_TEMPLATES.length), "ready-made templates for India-first workflows"],
-              ["2", "LLM providers: OpenAI and Anthropic"],
+              [String(PROVIDERS.length), "AI providers, including free tiers from Gemini, Groq and OpenRouter"],
               ["100%", "of runs logged step by step"],
             ].map(([n, label]) => (
               <div key={label} className="stat">
@@ -347,6 +351,10 @@ const INTEGRATIONS: Array<[typeof Sparkles, string, string]> = [
   [Sheet, "Google Sheets", "#16a34a"],
   [Sparkles, "OpenAI", "#0f172a"],
   [Bot, "Anthropic", "#d97706"],
+  [Gem, "Google Gemini", "#4285f4"],
+  [Zap, "Groq", "#f55036"],
+  [Moon, "Kimi", "#6366f1"],
+  [Route, "OpenRouter", "#475569"],
   [Webhook, "Webhooks", "#7c3aed"],
   [Globe, "Any HTTP API", "#0891b2"],
   [Clock, "Schedules", "#db2777"],
@@ -428,7 +436,7 @@ const STEPS = [
 
 const FAQ: Array<[string, string]> = [
   ["Do I need to write code?", "No. Most workflows are built from nodes on the canvas. When you need custom logic, there is a small JavaScript node and a Transform node that uses simple templates."],
-  ["Which AI models can I use?", "OpenAI and Anthropic models today. You bring your own API key, and FlowForge shows the estimated cost of every AI step."],
+  ["Which AI models can I use?", "Anthropic, OpenAI, Google Gemini, Groq, Kimi and OpenRouter, plus any other model those providers offer. Everyone gets free AI calls each day; add your own key (Gemini, Groq and OpenRouter have free tiers) for unlimited use. FlowForge shows the estimated cost of every AI step."],
   ["What happens when a step fails?", "It retries with backoff if you allow it, then either stops the run or continues on an error branch. You can replay from the failed step once it is fixed."],
   ["Is my data safe?", "Webhook signatures from Twilio and Razorpay are verified, duplicate events are ignored, and your API keys stay in server environment variables, never in workflows."],
   ["Can I self-host it?", "Yes. FlowForge runs with Docker Compose on any server with Postgres and Redis, and there is a ready blueprint for Render."],

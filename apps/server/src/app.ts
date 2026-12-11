@@ -32,7 +32,7 @@ export async function buildApp({
   llm?: LlmClient;
   ai?: AiAccessOptions;
 }) {
-  const llmClient = llm ?? createLlmClient({ anthropicApiKey: config.anthropicApiKey, openaiApiKey: config.openaiApiKey });
+  const llmClient = llm ?? createLlmClient(config.llmKeys);
   const ai = new AiAccess(db, llmClient, aiOptions);
   const app = Fastify({ logger, bodyLimit: 1024 * 1024 });
   await app.register(cors, {

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { categoryClass, nodeIcon } from "@/lib/nodeVisuals";
 import { api, type IntegrationStatus } from "@/lib/api";
 import type { StepNode } from "@/lib/flow";
+import { ModelPicker } from "./ModelPicker";
 
 interface Props {
   node: StepNode;
@@ -59,7 +60,15 @@ export function NodeSettings({ node, workflowId, onChange, onDelete }: Props) {
       <IntegrationHint nodeType={node.data.nodeType} status={integrations} />
 
       {spec.fields.filter(visible).map((field) => (
-        <Field key={`${node.id}:${field.key}`} field={field} value={node.data.params[field.key]} onChange={(v) => setParam(field.key, v)} />
+        field.key === "model" ? (
+          <ModelPicker
+            key={`${node.id}:${field.key}`}
+            value={String(node.data.params.model ?? spec.defaults.model ?? "")}
+            onChange={(v) => setParam("model", v)}
+          />
+        ) : (
+          <Field key={`${node.id}:${field.key}`} field={field} value={node.data.params[field.key]} onChange={(v) => setParam(field.key, v)} />
+        )
       ))}
 
       {spec.kind === "action" && (

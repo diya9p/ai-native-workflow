@@ -7,7 +7,7 @@
  * zod schemas here are the single source of truth for validation on both sides.
  */
 import { z } from "zod";
-import { DEFAULT_MODEL, MODELS } from "./llm/models";
+import { DEFAULT_MODEL, MODELS, PROVIDERS, priceLabel } from "./llm/models";
 
 export type NodeKind = "trigger" | "action";
 
@@ -212,9 +212,12 @@ const modelField: FieldSpec = {
   label: "Model",
   type: "select",
   options: MODELS.map((m) => m.ref),
-  optionLabels: Object.fromEntries(MODELS.map((m) => [m.ref, `${m.label} ($${m.inputPerMTok} / $${m.outputPerMTok} per 1M tokens)`])),
+  optionLabels: Object.fromEntries(MODELS.map((m) => [m.ref, `${m.label} (${priceLabel(m)})`])),
 };
-const modelParam = z.string().regex(/^(anthropic|openai):.+/, "pick a model").default(DEFAULT_MODEL);
+const modelParam = z
+  .string()
+  .regex(new RegExp(`^(${PROVIDERS.join("|")}):.+`), "pick a model")
+  .default(DEFAULT_MODEL);
 const maxTokensParam = z.coerce.number().int().min(16).max(64_000).default(4_000);
 
 const llm = {

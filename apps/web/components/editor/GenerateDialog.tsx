@@ -1,6 +1,7 @@
 "use client";
 
 import { Sparkles } from "lucide-react";
+import { PROVIDER_INFO, PROVIDERS } from "@anw/engine/models";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { AiStatus, GeneratedWorkflow } from "@/lib/api";
@@ -82,9 +83,9 @@ export function GenerateDialog({
 
 /** One line on whose key this generation will use. */
 function whoPays(ai: AiStatus): string {
-  if (ai.ownKeys.anthropic) return "Uses your own Anthropic key";
-  if (ai.ownKeys.openai) return "Uses your own OpenAI key";
-  if (!ai.platform.anthropic && !ai.platform.openai) return "Add your own API key to use AI";
+  const own = PROVIDERS.find((p) => ai.ownKeys[p]);
+  if (own) return `Uses your own ${PROVIDER_INFO[own].label} key`;
+  if (!PROVIDERS.some((p) => ai.platform[p])) return "Add your own AI key to use AI";
   return `${ai.free.remaining} of ${ai.free.limit} free AI calls left today`;
 }
 

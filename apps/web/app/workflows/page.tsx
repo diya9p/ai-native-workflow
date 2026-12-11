@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { useRequireAuth } from "@/components/AuthProvider";
 import type { IntegrationStatus, WorkflowSummary } from "@/lib/api";
+import { loadAiProviders, withUsableModels } from "@/lib/aiProviders";
 import { api } from "@/lib/api";
 import { stagger, trackSpotlight } from "@/lib/motion";
 import { timeAgo } from "@/lib/time";
@@ -42,7 +43,8 @@ export default function WorkflowsPage() {
   async function startFromTemplate(t: WorkflowTemplate) {
     setCreating(t.id);
     try {
-      const wf = await api.createWorkflow(t.name, { description: t.description, definition: t.definition });
+      const definition = withUsableModels(t.definition, await loadAiProviders());
+      const wf = await api.createWorkflow(t.name, { description: t.description, definition });
       router.push(`/workflows/${wf.id}`);
     } catch (e) {
       setError((e as Error).message);

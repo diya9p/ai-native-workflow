@@ -51,7 +51,7 @@ describe("LLM node", () => {
   it("explains a missing API key", async () => {
     const def = wf([node("t", "trigger.manual"), node("ai", "ai.llm", { prompt: "x" })], [edge("t", "ai")]);
     const result = await executeWorkflow(def, { triggerPayload: {} });
-    expect(result.error).toMatch(/ANTHROPIC_API_KEY or OPENAI_API_KEY/);
+    expect(result.error).toMatch(/No AI provider is configured/);
   });
 });
 

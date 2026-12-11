@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LogoMark } from "@/components/brand/Logo";
 import { useRequireAuth } from "@/components/AuthProvider";
+import { usableModel, useAiProviders } from "@/lib/aiProviders";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { UserMenu } from "@/components/UserMenu";
 import { useColorMode } from "@/lib/useColorMode";
@@ -107,6 +108,7 @@ function EditorInner({ workflowId }: { workflowId: string }) {
     [setEdges],
   );
 
+  const ai = useAiProviders();
   const onDrop = useCallback(
     (event: React.DragEvent) => {
       event.preventDefault();
@@ -122,10 +124,13 @@ function EditorInner({ workflowId }: { workflowId: string }) {
         const id = newId("n");
         setSelectedId(id);
         setTab("settings");
-        return [...ns, { id, type: "step", position, data: { nodeType: type, name, params: structuredClone(spec.defaults) as Record<string, Json> } }];
+        const params = structuredClone(spec.defaults) as Record<string, Json>;
+        // New AI steps start on a model this user can actually run (own key or free calls).
+        if (typeof params.model === "string" && ai?.defaultModel && !usableModel(params.model, ai)) params.model = ai.defaultModel;
+        return [...ns, { id, type: "step", position, data: { nodeType: type, name, params } }];
       });
     },
-    [screenToFlowPosition, setNodes],
+    [screenToFlowPosition, setNodes, ai],
   );
 
   const updateSelected = (patch: Partial<StepNodeType["data"]>) => {

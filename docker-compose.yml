@@ -15,6 +15,10 @@ x-server-env: &server-env
   # LLM keys for AI nodes. Leave empty to run without AI; set them in .env, never in git.
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  MOONSHOT_API_KEY: ${MOONSHOT_API_KEY:-}
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
   AI_FREE_DAILY_CALLS: ${AI_FREE_DAILY_CALLS:-20}
   # Encrypts users' own API keys. The fallback is for local use only; set your own elsewhere.
   KEY_ENCRYPTION_SECRET: ${KEY_ENCRYPTION_SECRET:-local-compose-only-key-encryption-secret}

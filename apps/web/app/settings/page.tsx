@@ -5,24 +5,39 @@ import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { useRequireAuth } from "@/components/AuthProvider";
 import type { AiProvider, AiStatus } from "@/lib/api";
+import { PROVIDER_INFO } from "@anw/engine/models";
+import { refreshAiProviders } from "@/lib/aiProviders";
 import { ApiError, api } from "@/lib/api";
 
-const PROVIDERS: { id: AiProvider; name: string; hint: string; keysUrl: string; placeholder: string }[] = [
-  {
-    id: "anthropic",
-    name: "Anthropic",
-    hint: "Claude models",
-    keysUrl: "https://console.anthropic.com/settings/keys",
-    placeholder: "sk-ant-…",
-  },
-  {
-    id: "openai",
-    name: "OpenAI",
-    hint: "GPT models",
-    keysUrl: "https://platform.openai.com/api-keys",
-    placeholder: "sk-…",
-  },
-];
+const PLACEHOLDERS: Record<AiProvider, string> = {
+  gemini: "AIza…",
+  groq: "gsk_…",
+  openrouter: "sk-or-…",
+  kimi: "sk-…",
+  anthropic: "sk-ant-…",
+  openai: "sk-…",
+};
+
+const HINTS: Record<AiProvider, string> = {
+  gemini: "Gemini Flash models",
+  groq: "Fast open models: GPT-OSS, Llama",
+  openrouter: "Hundreds of models, many free",
+  kimi: "Kimi K3",
+  anthropic: "Claude models",
+  openai: "GPT models",
+};
+
+// Free tiers first: those are the keys most people can get without a card.
+const ORDER: AiProvider[] = ["gemini", "groq", "openrouter", "kimi", "anthropic", "openai"];
+
+const PROVIDERS = ORDER.map((id) => ({
+  id,
+  name: PROVIDER_INFO[id].label,
+  hint: HINTS[id],
+  keysUrl: PROVIDER_INFO[id].keysUrl,
+  placeholder: PLACEHOLDERS[id],
+  free: PROVIDER_INFO[id].freeTier,
+}));
 
 function errorText(e: unknown): string {
   if (e instanceof ApiError && e.issues.length) return e.issues[0]!.replace(/^key: /, "");
@@ -41,7 +56,7 @@ export default function SettingsPage() {
   }, [auth.status]);
 
   const free = status?.free;
-  const platformOn = status && (status.platform.anthropic || status.platform.openai);
+  const platformOn = status && Object.values(status.platform).some(Boolean);
   const pct = free && free.limit > 0 ? Math.min(100, (free.used / free.limit) * 100) : 0;
   const resets = free ? new Date(free.resetsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
 
@@ -94,6 +109,7 @@ export default function SettingsPage() {
               <h2>Your own API keys</h2>
               <p className="muted">
                 With your own key, calls to that provider are billed to your account with them and have no daily limit.
+                Gemini, Groq and OpenRouter have free tiers, so you can get a working key at no cost.
               </p>
             </div>
           </div>
@@ -132,6 +148,7 @@ function ProviderKey({
     setError(null);
     try {
       onChange(await api.saveAiKey(provider.id, value.trim()));
+      refreshAiProviders();
       setValue("");
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
@@ -147,6 +164,7 @@ function ProviderKey({
     setError(null);
     try {
       onChange(await api.removeAiKey(provider.id));
+      refreshAiProviders();
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -160,7 +178,9 @@ function ProviderKey({
       <div className="settings-card-head">
         <span className={`settings-icon provider-${provider.id}`}><KeyRound size={17} /></span>
         <div className="key-title">
-          <h3>{provider.name}</h3>
+          <h3>
+            {provider.name} {provider.free && <span className="pill free-pill">Free tier</span>}
+          </h3>
           <span className="muted small">{provider.hint}</span>
         </div>
         <span className={`pill ${own ? "on" : status?.platform[provider.id] ? "" : "warn"}`}>{using}</span>

@@ -46,10 +46,18 @@ services:
         value: "true"
       - key: MCP_TOKEN
         generateValue: true
-      # AI (optional, set at least one for AI nodes)
+      # AI (optional, set at least one for AI nodes). Gemini, Groq and OpenRouter have free tiers.
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: OPENAI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: MOONSHOT_API_KEY # Kimi
+        sync: false
+      - key: OPENROUTER_API_KEY
         sync: false
       # Free AI calls per user per day on the keys above; users can add their own key in Settings.
       - key: AI_FREE_DAILY_CALLS
