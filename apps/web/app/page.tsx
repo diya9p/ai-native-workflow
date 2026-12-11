@@ -32,6 +32,7 @@ import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { Logo } from "@/components/brand/Logo";
 import { HeroCanvas } from "@/components/landing/HeroCanvas";
+import { IntegrationStrip } from "@/components/landing/IntegrationStrip";
 import { stagger, trackSpotlight, useReveal } from "@/lib/motion";
 import { smoothScrollTo } from "@/lib/smoothScroll";
 
@@ -88,18 +89,7 @@ export default function LandingPage() {
         {/* ---------- integrations marquee ---------- */}
         <section id="integrations" className="marquee-band" aria-label="Integrations">
           <p className="band-label">Connects to the tools your business already runs on</p>
-          <div className="marquee">
-            <div className="marquee-track">
-              {/* Four copies: each half of the track is wider than any screen, so the
-                  loop (shift by half) never shows an empty stretch. */}
-              {[...INTEGRATIONS, ...INTEGRATIONS, ...INTEGRATIONS, ...INTEGRATIONS].map(([Icon, label, color], i) => (
-                <span key={i} className="marquee-item" aria-hidden={i >= INTEGRATIONS.length}>
-                  <span className="marquee-icon" style={{ background: color }}><Icon size={15} /></span>
-                  {label}
-                </span>
-              ))}
-            </div>
-          </div>
+          <IntegrationStrip items={INTEGRATIONS} />
         </section>
 
         {/* ---------- features bento ---------- */}
